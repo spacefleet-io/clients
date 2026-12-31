@@ -5,6 +5,7 @@ import { startStrings } from "@space/desktop-shell/start-strings";
 import type { ParrotLanguage } from "../../shared/ipc";
 import { IMPORT_DE, IMPORT_EN, IMPORT_ES, IMPORT_FR, IMPORT_NL } from "@space/parrot-core/import-strings";
 import { SHELL_DE, SHELL_EN, SHELL_ES, SHELL_FR, SHELL_NL, shellCountKey } from "@space/parrot-core/shell-strings";
+import { formatCount } from "@space/shared/format";
 
 /** Every string Parrot desktop shows, in its five languages (UX-I18N-01). English is the reference. */
 const en = {
@@ -650,4 +651,4 @@ export const pluralForm = (language: ParrotLanguage, n: number): "one" | "other"
 
 /** "1 album", "0 album" in French, "12 Alben": the language's own plural rule picks the form. */
 export const countText = (language: ParrotLanguage, t: Translate, kind: "album" | "song" | "artist" | "playlist", n: number): string =>
-  t(shellCountKey(language, kind, n), { n });
+  t(shellCountKey(language, kind, n), { n: formatCount(n, language) });

@@ -146,6 +146,15 @@ describe("mergeParrotEditSuggestions", () => {
     expect(field[1]!.coverId).toBe("mb-met");
   });
 
+  // @bugfix @regression-proof
+  it("@req PAR-META-18 keeps the service's order among lookup results that fit the same fields", () => {
+    const query: ParrotEditSuggestQuery = { kind: "track", field: "title", text: "num", fields: { title: "num", artist: "", album: "" } };
+    const song = (artist: string, title: string) =>
+      lookupResult({ kind: "song", artist: { id: artist, name: artist }, album: null, song: { id: `${artist}-${title}`, title, durationMs: null }, fits: { title: true, artist: false, album: false } });
+    const { all } = mergeParrotEditSuggestions([], parrotLookupSuggestions([song("Linkin Park", "Numb"), song("Nobody Known", "Num")], query));
+    expect(all.map((s) => s.song?.title)).toEqual(["Numb", "Num"]);
+  });
+
   it("@req PAR-META-18 corrects a badly tagged vault album with the lookup's spelling, year and cover, keeping its vault ids", () => {
     const sloppy: ParrotSuggestLibrary = {
       artists: [{ id: "a-lp", name: "linkin park" }],

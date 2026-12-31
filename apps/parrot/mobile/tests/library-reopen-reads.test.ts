@@ -22,12 +22,13 @@ const state = vi.hoisted(() => ({
   moves: [] as Array<[string, string]>,
   opens: 0,
   snapshotVersion: 7,
-  /** Holds the write of the downloaded file until released: the open library is being replaced meanwhile. */
+  /** Holds the move of the downloaded file over the library until released: the open library is being replaced meanwhile. */
   hold: null as Promise<void> | null,
-  /** The replacement reached the held write. */
+  /** The replacement reached the held move. */
   held: false,
 }));
 
+vi.mock("@space/mobile-upload/deflate", async () => ({ nativeDeflateCodec: (await import("@space/mobile-shell/libraryOps")).fflateCodec }));
 vi.mock("react-native-quick-crypto", async () => ({ default: await vi.importActual("node:crypto") }));
 vi.mock("react-native-fs", () => ({
   default: {
@@ -35,15 +36,15 @@ vi.mock("react-native-fs", () => ({
     CachesDirectoryPath: "/data/app/cache",
     LibraryDirectoryPath: "/data/app/library",
     mkdir: async () => undefined,
-    writeFile: async (path: string, data: string) => {
+    appendFile: async (path: string, data: string) => {
+      state.writes.push(path);
+      state.files.set(path, (state.files.get(path) ?? "") + data);
+    },
+    moveFile: async (from: string, to: string) => {
       if (state.hold) {
         state.held = true;
         await state.hold;
       }
-      state.writes.push(path);
-      state.files.set(path, data);
-    },
-    moveFile: async (from: string, to: string) => {
       state.moves.push([from, to]);
       const data = state.files.get(from);
       if (data === undefined) throw new Error(`ENOENT ${from}`);
@@ -79,7 +80,7 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
 }));
 vi.mock("@space/shared/api", () => ({ getLibraryDbForLaunch: async () => ({}) }));
 vi.mock("@space/mobile-shell/librarySnapshot", () => ({
-  openRemoteLibrarySnapshot: async () => ({ dbBytes: new Uint8Array([1, 2, 3]), snapshotVersion: state.snapshotVersion }),
+  openRemoteLibrarySnapshot: async () => ({ dbBytes: new Uint8Array(100), snapshotVersion: state.snapshotVersion }),
 }));
 vi.mock("@space/mobile-shell/libraryEnvelope", () => ({ decryptBytesToBytes: async (_key: string, bytes: Uint8Array) => bytes }));
 vi.mock("@space/library-db-definition/storageFormat", () => ({ STORAGE_FORMAT_VERSION: 1 }));
@@ -109,7 +110,7 @@ describe("@req PAR-SYNC-01[parrot] a newer snapshot replaces the open library in
     });
     state.snapshotVersion = 8;
     const replacing = openLibrary("token", "library-key");
-    // Let the replacement reach the held write: the old library is closed by then.
+    // Let the replacement reach the held move: the old library is closed by then.
     for (let i = 0; i < 100 && !state.held; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
     expect(state.held).toBe(true);
     const read = listArtists().then(

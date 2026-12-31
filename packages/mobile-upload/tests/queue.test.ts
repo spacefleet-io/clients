@@ -52,7 +52,10 @@ const world = () => {
           }
           return { keys };
         },
-        publish: async (items) => void server.published.push(...items.map((i) => i.file.name)),
+        publish: async (items) => {
+          server.published.push(...items.map((i) => i.file.name));
+          return { alreadyThere: [] };
+        },
         ...over,
       },
     });
@@ -92,6 +95,20 @@ describe("upload queue @req INGS-RESUME-01", () => {
     expect(only(queue)).toMatchObject({ ended: true, done: 10, total: 10, sentBytes: 10 * MB, setAside: [] });
     expect(w.disk.files.size).toBe(0);
     expect(w.released).toHaveLength(10);
+  });
+
+  it("counts apart the files the library already had, also after the app was closed @bugfix @regression-proof", async () => {
+    const w = world();
+    const publish: UploadHandlers<Meta, Sent>["publish"] = async (items) => {
+      if (items.some((i) => i.file.name === "song2")) throw new Error("file_unreadable");
+      return { alreadyThere: items.filter((i) => i.file.name === "song0").map((i) => i.id) };
+    };
+    const first = await w.start({ publish });
+    await first.add({ items: files(3) });
+    await settle();
+    expect(only(first)).toMatchObject({ ended: true, done: 2, alreadyThere: 1, setAside: [{ file: { name: "song2" } }] });
+    first.stop();
+    expect(only(await w.start({ publish }))).toMatchObject({ ended: true, done: 2, alreadyThere: 1 });
   });
 
   it("a network cut halfway pauses, then goes on by itself without sending a finished part again", async () => {
@@ -141,7 +158,7 @@ describe("upload queue @req INGS-RESUME-01", () => {
 
   it("a file sent half a day ago but not yet in the library is sent again before it is added", async () => {
     const w = world();
-    const first = await w.start({ publish: () => new Promise<void>(() => {}) });
+    const first = await w.start({ publish: () => new Promise(() => {}) });
     await first.add({ items: files(1) });
     await settle(5_000);
     first.stop();
@@ -154,7 +171,7 @@ describe("upload queue @req INGS-RESUME-01", () => {
 
   it("a library entry still being written after half a day does not send its file again", async () => {
     const w = world();
-    const queue = await w.start({ publish: () => new Promise<void>((resolve) => setTimeout(resolve, 14 * 3_600_000)) });
+    const queue = await w.start({ publish: () => new Promise((resolve) => setTimeout(() => resolve({ alreadyThere: [] }), 14 * 3_600_000)) });
     await queue.add({ items: files(1) });
     await settle(13 * 3_600_000);
     w.setNetwork(wifi);
@@ -182,7 +199,7 @@ describe("upload queue @req INGS-RESUME-01", () => {
 
   it("killed between the last part and the library entry, the next start only publishes", async () => {
     const w = world();
-    const first = await w.start({ publish: () => new Promise<void>(() => {}) });
+    const first = await w.start({ publish: () => new Promise(() => {}) });
     await first.add({ items: files(2) });
     await settle(5_000);
     first.stop();
@@ -236,6 +253,7 @@ describe("upload queue @req INGS-RESUME-01", () => {
       publish: async (items) => {
         if (items.some((i) => i.file.name === "song2")) throw new Error("bad_song");
         w.server.published.push(...items.map((i) => i.file.name));
+        return { alreadyThere: [] };
       },
     });
     await queue.add({ items: files(4) });
@@ -302,6 +320,7 @@ describe("upload queue @req INGS-RESUME-01", () => {
           throw new UploadRestartError("library_key_changed");
         }
         w.server.published.push(...items.map((i) => i.file.name));
+        return { alreadyThere: [] };
       },
     });
     await queue.add({ items: files(1) });

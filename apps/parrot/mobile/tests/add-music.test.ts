@@ -17,6 +17,7 @@ import { UploadRestartError, type UploadItem } from "@space/mobile-upload/queue"
 import { parrotLibraryStatementsForOps, parrotOpStatements, splitParrotOriginal, type ParrotLibraryQuery } from "@space/parrot-core";
 import type { ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import { PARROT_LIBRARY_MIGRATIONS, PARROT_LIBRARY_SCHEMA_VERSION } from "@space/parrot-library-db-definition/migrations";
+import { storedFileNames } from "@space/shared/storedNames";
 import { createAddMusicHandlers, type AddMusicDeps, type AddMusicMeta, type AddMusicSent } from "../src/lib/addMusic";
 
 const REPO = path.resolve(import.meta.dirname, "../../../..");
@@ -53,11 +54,18 @@ const apply = (ops: readonly ParrotLibraryOp[]) => {
   for (const { sql, params } of parrotOpStatements(ops)) db.prepare(sql).run(...(params as never[]));
 };
 const count = (sql: string) => (db.prepare(`SELECT count(*) AS n FROM ${sql}`).get() as { n: number }).n;
-const put: AddMusicDeps["storeBytes"] = async (bytes, libraryKey, { rawKey, placementId, declaredBytes }) => {
-  const objectKey = `media/${placementId}/${rawKey}`;
-  puts.push(rawKey);
-  store.set(objectKey, { bytes: new Uint8Array(encryptMediaObject(bytes, Buffer.from(libraryKey, "base64"), 64)), declaredBytes, placementId });
-  return objectKey;
+const openPieces: AddMusicDeps["openPieces"] = (placementId) => {
+  const storeBytes: ReturnType<AddMusicDeps["openPieces"]>["storeBytes"] = async (bytes, libraryKey, { rawKey, declaredBytes }) => {
+    const objectKey = `media/${placementId}/${rawKey}`;
+    puts.push(rawKey);
+    store.set(objectKey, { bytes: new Uint8Array(encryptMediaObject(bytes, Buffer.from(libraryKey, "base64"), 64)), declaredBytes, placementId });
+    return objectKey;
+  };
+  return {
+    storeBytes,
+    storeRange: ({ uri, offset, length }, libraryKey, object) => storeBytes(files.get(uri)!.slice(offset, offset + length), libraryKey, object),
+    close: async () => {},
+  };
 };
 
 beforeEach(() => {
@@ -73,14 +81,12 @@ beforeEach(() => {
   covers = [];
   puts = [];
   deps = {
-    userId: "user-1",
     libraryKey: () => key,
     query,
     splitOriginals: async () => split,
     hashFile: async (uri) => sha(files.get(uri)!),
     readRange: async (uri, offset, length) => files.get(uri)!.slice(offset, offset + length),
-    storeRange: ({ uri, offset, length }, libraryKey, object) => put(files.get(uri)!.slice(offset, offset + length), libraryKey, object),
-    storeBytes: put,
+    openPieces,
     lightCopy: async (_request, _signal, use) => {
       encodes += 1;
       return use({ uri: "copy", sizeBytes: COPY.length, samples: 48_000 });
@@ -203,8 +209,13 @@ describe("a song sent from the phone", () => {
   });
 
   it("fails when the light copy cannot be stored, so the queue tries again", async () => {
-    const storeRange = deps.storeRange;
-    deps.storeRange = (range, ...rest) => (range.uri === "copy" ? Promise.reject(new Error("Network request failed")) : storeRange(range, ...rest));
+    deps.openPieces = (placementId) => {
+      const pieces = openPieces(placementId);
+      return {
+        ...pieces,
+        storeRange: (range, ...rest) => (range.uri === "copy" ? Promise.reject(new Error("Network request failed")) : pieces.storeRange(range, ...rest)),
+      };
+    };
     await expect(send(song(`${TONES}/tone.flac`))).rejects.toThrow("Network request failed");
   });
 
@@ -233,11 +244,27 @@ describe("a song sent from the phone", () => {
     expect(progress).toEqual([...progress].sort((a, b) => a - b));
   });
 
+  it("sends a song half sent by an earlier version again, whole, under this version's names", async () => {
+    const item = song(`${TONES}/tone.wav`);
+    await expect(send(item, { failAt: 1 })).rejects.toThrow();
+    const [part] = Object.keys(item.parts);
+    const oldKey = "media/22222222-2222-4222-8222-222222222222/tf-0123/chunk-00000";
+    item.parts = { [part!.replace("/named/", "/")]: oldKey };
+    await publish([await send(item)]);
+    const expected = splitParrotOriginal(bytesOf(`${TONES}/tone.wav`), "wav");
+    if (expected.kind !== "split") throw new Error("not split");
+    expect(played(0)).toEqual(new Uint8Array(Buffer.concat([expected.header, expected.payload])));
+    const names = storedFileNames({ libraryKey: Buffer.from(key, "base64"), appId: "parrot", fileHash: sha(bytesOf(`${TONES}/tone.wav`)) });
+    const keys = db.prepare("SELECT c.object_key AS k FROM track_file_chunks c JOIN track_files f ON f.id = c.track_file_id WHERE f.light_copy = 0 ORDER BY c.idx").all() as { k: string }[];
+    expect(keys.map(({ k }) => k)).toEqual(keys.map((_, idx) => `media/${names.placementId}/${names.piece("split", idx)}`));
+  });
+
   it("stores nothing for a file the library already has", async () => {
     await publish([await send(song(`${TONES}/tone.mp3`))]);
     puts = [];
     encodes = 0;
-    await publish([await send(song(`${TONES}/tone.mp3`))]);
+    const again = await send(song(`${TONES}/tone.mp3`));
+    expect(await publish([again])).toEqual({ alreadyThere: [again.id] });
     expect(puts).toEqual([]);
     expect(encodes).toBe(0);
     expect(count("track_files WHERE light_copy = 0")).toBe(1);
@@ -274,7 +301,7 @@ describe("adding sent songs to the library", () => {
     const handlers = createAddMusicHandlers(deps);
     // The other device added the same song while this one was publishing.
     conflict = apply;
-    await publish([first, twin], handlers);
+    expect(await publish([first, twin], handlers)).toEqual({ alreadyThere: ["twin"] });
     await publish([first], handlers);
     expect(count("tracks")).toBe(1);
     expect(count("track_files")).toBe(2);

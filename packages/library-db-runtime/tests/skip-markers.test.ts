@@ -379,6 +379,22 @@ describe("library skip markers", () => {
       db.mergeSkipMarkers(mediaId, episodeId, [{ type: "credits", startSeconds: 1200, endSeconds: 1290, source: "metadata" }]);
       dump("after newer metadata");
       expect(db.getMediaDetails(mediaId)?.skipMarkers.find((m) => m.type === "credits")).toMatchObject({ startSeconds: 1200, source: "metadata" });
+      // Several intros, a recap and a preview (PLAY-SKIP-12) are stored, and a later detection keeps the whole set.
+      db.replaceSkipMarkers(mediaId, episodeId, []);
+      db.mergeSkipMarkers(mediaId, episodeId, [
+        { type: "recap", startSeconds: 0, endSeconds: 30, source: "metadata" },
+        { type: "intro", startSeconds: 30, endSeconds: 90, source: "metadata" },
+        { type: "intro", startSeconds: 1000, endSeconds: 1060, source: "metadata" },
+        { type: "preview", startSeconds: 1260, endSeconds: 1290, source: "metadata" },
+      ]);
+      db.mergeSkipMarkers(mediaId, episodeId, [{ type: "intro", startSeconds: 31, endSeconds: 88, source: "detected" }]);
+      dump("several segments then detection");
+      expect(db.getMediaDetails(mediaId)?.skipMarkers.map((m) => [m.type, m.startSeconds, m.source])).toEqual([
+        ["recap", 0, "metadata"],
+        ["intro", 30, "metadata"],
+        ["intro", 1000, "metadata"],
+        ["preview", 1260, "metadata"],
+      ]);
     } finally {
       db.close();
     }

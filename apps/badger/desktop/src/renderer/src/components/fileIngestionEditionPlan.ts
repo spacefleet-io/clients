@@ -25,12 +25,14 @@ export type EditionPlanStoredEdition = {
 export type EditionPlanFile = {
   candidateId: string;
   fileName: string;
+  containerTitle?: string | null;
   quality: string;
   durationSeconds: number | null;
 };
 
 export type EditionPlanSlotInput = {
   slotId: string;
+  mediaTitle?: string | null;
   /** Every video file dropped for this film or episode. */
   files: ReadonlyArray<EditionPlanFile>;
   storedEditions: ReadonlyArray<EditionPlanStoredEdition>;
@@ -107,12 +109,12 @@ export type EditionPlanSlot = {
  * Splits the files into editions: by cut word first, then by length (a file within 60 s of the shortest file of a
  * cluster joins it); a file with neither stands alone. Groups keep the order their files were dropped in.
  */
-const groupFiles = (files: ReadonlyArray<EditionPlanFile>): EditionPlanFile[][] => {
+const groupFiles = (files: ReadonlyArray<EditionPlanFile>, mediaTitle?: string | null): EditionPlanFile[][] => {
   const groupOf = new Map<string, EditionPlanFile[]>();
   const byCut = new Map<string, EditionPlanFile[]>();
   const timed: EditionPlanFile[] = [];
   for (const file of files) {
-    const cut = readCutName(file.fileName);
+    const cut = readCutName(file.fileName, { containerTitle: file.containerTitle, mediaTitle });
     if (cut) {
       const group = byCut.get(cut) ?? [];
       byCut.set(cut, group);
@@ -162,8 +164,8 @@ const guessTarget = (
   const groupKeys = earlier.map((group) => group.key);
   const newTarget = (name: string | null): EditionPlanTarget => ({ kind: "new", name, durationSeconds: lead.durationSeconds, asked: false });
   if (guess.kind === "first") {
-    if (groupCount === 1) return { kind: "first" };
     if (guess.name) return newTarget(guess.name);
+    if (groupCount === 1) return { kind: "first" };
     if (index === 0) return newTarget(null);
   } else if (guess.kind === "existing") {
     return { kind: "existing", editionId: guess.editionId, asked: false };
@@ -199,12 +201,18 @@ const answerTarget = (
 };
 
 export const planEditionSlot = (input: EditionPlanSlotInput, answer?: EditionPlanAnswer): EditionPlanSlot => {
-  const fileGroups = groupFiles(input.files);
+  const fileGroups = groupFiles(input.files, input.mediaTitle);
   const planned: Array<{ key: string; lead: EditionPlanFile; guess: EditionGuess; target: EditionPlanTarget; files: EditionPlanFile[] }> = [];
   for (const [index, files] of fileGroups.entries()) {
     const lead = bestOf(files);
     const key = files[0]?.candidateId ?? lead.candidateId;
-    const guess = guessEdition({ fileName: lead.fileName, durationSeconds: lead.durationSeconds, editions: input.storedEditions });
+    const guess = guessEdition({
+      fileName: lead.fileName,
+      containerTitle: lead.containerTitle,
+      mediaTitle: input.mediaTitle,
+      durationSeconds: lead.durationSeconds,
+      editions: input.storedEditions,
+    });
     const guessed = guessTarget(guess, lead, index, fileGroups.length, planned);
     planned.push({ key, lead, guess, target: answerTarget(guessed, lead, input.storedEditions, answer?.groups?.[key]), files });
   }

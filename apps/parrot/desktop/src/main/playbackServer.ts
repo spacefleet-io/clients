@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { PARROT_DOWNLOAD_LANES_PER_FILE, type ParrotLibraryFile } from "@space/parrot-ingest";
+import type { ParrotLibraryFile } from "@space/parrot-ingest";
+import { DOWNLOAD_LANES_PER_FILE } from "@space/shared/downloadLanes";
 import { parseByteRange } from "@space/shared/byteRange";
 import type { CoverImage } from "@space/shared/coverPicture";
 import {
@@ -17,7 +18,7 @@ import {
 } from "@space/parrot-core";
 
 /** Chunks fetched ahead of the one being sent (PAR-PLAY-08): one per download session a song may use. */
-const READ_AHEAD_CHUNKS = PARROT_DOWNLOAD_LANES_PER_FILE - 1;
+const READ_AHEAD_CHUNKS = DOWNLOAD_LANES_PER_FILE - 1;
 
 export type ParrotPlaybackServer = {
   /** The address the window's player reads the file from. */

@@ -80,6 +80,8 @@ export type KeptFileStore = {
   fileIds(): readonly string[];
   /** The complete ones; leave it out when `fileIds` only lists complete files. */
   completeIds?(): readonly string[];
+  /** Deletes the copies fetched under stored names their file no longer has, so the run fetches them again. */
+  removeOutdated?(): Promise<void>;
   /**
    * Whether songs may download now. `byHand` = the run follows the user keeping something; otherwise it follows a
    * library load, whose downloads (songs later added to a kept album or playlist) go over Wi-Fi only (PAR-OFFL-01).
@@ -171,6 +173,8 @@ export const createParrotKeeping = async (input: {
   };
 
   const runOnce = async (byHand: boolean) => {
+    if (!input.library()) return log("[kept] reconcile skipped: no library open");
+    await files.removeOutdated?.();
     const planned = plan();
     if (!planned) return log("[kept] reconcile skipped: no library open");
     const { remove, fetch } = planned.plan;

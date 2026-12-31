@@ -12,6 +12,7 @@ import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
 import { guardRenderItem } from "@space/mobile-shell/render-boundary";
 import { parrotCoverThumbKey, PARROT_GENRE_COLLAGE, type ParrotCoverKeys, type ParrotGenreLibrary } from "@space/parrot-core";
 import { shellCountKey } from "@space/parrot-core/shell-strings";
+import { formatCount } from "@space/shared/format";
 import { colors, spacing } from "../theme";
 import { ParrotArt } from "./art";
 import { Body } from "./ui";
@@ -32,7 +33,7 @@ export const genreCoverKeys = (albums: readonly CoverAlbum[]) => {
 /** "12 albums" in the app's language. */
 export const useCountText = () => {
   const { t, i18n } = useTranslation();
-  return (kind: "album" | "song", n: number) => t(`shell.${shellCountKey(i18n.language, kind, n)}`, { n });
+  return (kind: "album" | "song", n: number) => t(`shell.${shellCountKey(i18n.language, kind, n)}`, { n: formatCount(n, i18n.language) });
 };
 
 /**

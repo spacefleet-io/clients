@@ -9,6 +9,8 @@ import {
   formatLocalizedStorage,
   formatLocalizedStorageUsage,
   getStorageUnitBase,
+  formatCount,
+  groupDigits,
   localizedDecimal,
   localizedStorageSize,
   localizedStorageUsage,
@@ -449,6 +451,20 @@ describe("[PLAY-OVL-06] formatTimeLeft", () => {
   it("position and time left add up to the duration at any fraction of a second", () => {
     expect([formatClock(59.9), formatTimeLeft(59.9, 120.4)]).toEqual(["0:59", "1:01"]);
     expect([formatClock(60), formatTimeLeft(60, 120.4)]).toEqual(["1:00", "1:00"]);
+  });
+});
+
+// @req UX-I18N-17
+describe("counts", () => {
+  it("sets the thousands apart as each language does, inside a text too", () => {
+    expect(formatCount(1385, "en")).toBe("1,385");
+    expect(formatCount(1385, "de")).toBe("1.385");
+    expect(formatCount(1385, "nl")).toBe("1.385");
+    expect(formatCount(1385, "fr")).toMatch(/^1\s385$/);
+    expect(formatCount(1385, "es")).toBe("1385");
+    expect(formatCount(12385, "es")).toBe("12.385");
+    expect(groupDigits("999 of 1385 books", "en")).toBe("999 of 1,385 books");
+    expect(groupDigits("999 of 1,385 books", "en")).toBe("999 of 1,385 books");
   });
 });
 

@@ -2,7 +2,6 @@
 // picking files or a folder, receiving them from another app, sealing them on the phone, and an upload that survives
 // network cuts and restarts (PAR-UP-17, DODO-ADD-01).
 export type { UploadNotice, UploadProgress } from "./background";
-export { classifyUploadError, type UploadFailure } from "./errors";
 export { hashFile, onFilesShared, pickFiles, pickFolder, type PickedFile, readFileRange, releaseFile, takeSharedFiles } from "./native";
 export { openPhoneUploadQueue, type PhoneUploadQueueOptions } from "./phoneQueue";
 export {

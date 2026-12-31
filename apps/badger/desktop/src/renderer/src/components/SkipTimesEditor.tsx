@@ -33,24 +33,24 @@ export type SkipTimesLibrary = Pick<SkipEditDeps, "listSkipAnalysis" | "upsertSk
   onChanged: () => void;
 };
 
-/** The intro and credits chips of an episode row ("Intro 1:10–1:30", "Credits 21:16"). */
+/** The intro and credits chips of an episode row ("Intro 1:10–1:30", "Credits 21:16"), one per segment. */
 export function SkipTimesChips({ media, episodeId }: { media: MediaDetails; episodeId: string }) {
   const { t } = useTranslation();
-  const intro = media.skipMarkers.find((marker) => marker.episodeId === episodeId && marker.type === "intro");
-  const credits = media.skipMarkers.find((marker) => marker.episodeId === episodeId && marker.type === "credits");
+  const intros = media.skipMarkers.filter((marker) => marker.episodeId === episodeId && marker.type === "intro");
+  const credits = media.skipMarkers.filter((marker) => marker.episodeId === episodeId && marker.type === "credits");
   const chip = "rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground";
   return (
     <>
-      {intro ? (
-        <span className={chip} data-testid={`skip-chip-intro-${episodeId}`}>
-          {t("library.skipTimes.introChip", { start: formatSkipClock(intro.startSeconds), end: formatSkipClock(intro.endSeconds) })}
+      {intros.map((marker) => (
+        <span key={marker.id} className={chip} data-testid={`skip-chip-intro-${episodeId}`}>
+          {t("library.skipTimes.introChip", { start: formatSkipClock(marker.startSeconds), end: formatSkipClock(marker.endSeconds) })}
         </span>
-      ) : null}
-      {credits ? (
-        <span className={chip} data-testid={`skip-chip-credits-${episodeId}`}>
-          {t("library.skipTimes.creditsChip", { start: formatSkipClock(credits.startSeconds) })}
+      ))}
+      {credits.map((marker) => (
+        <span key={marker.id} className={chip} data-testid={`skip-chip-credits-${episodeId}`}>
+          {t("library.skipTimes.creditsChip", { start: formatSkipClock(marker.startSeconds) })}
         </span>
-      ) : null}
+      ))}
     </>
   );
 }

@@ -98,9 +98,9 @@ const fakeSource = (kept: Record<string, string> = {}) => {
     answer: (key: string, uri: string | null) => answers.get(key)!(uri),
     source: {
       kept: (key: string | null | undefined) => (key ? (kept[key] ?? null) : null),
-      uriFor: (key: string | null | undefined) => {
-        asked.push(key!);
-        return new Promise<string | null>((resolve) => answers.set(key!, resolve));
+      ask: (key: string) => {
+        asked.push(key);
+        return { uri: new Promise<string | null>((resolve) => answers.set(key, resolve)), leave: () => undefined };
       },
       refetch: (key: string | null | undefined) => {
         refetched.push(key!);

@@ -87,6 +87,7 @@ vi.mock("../src/renderer/src/logger", () => {
 });
 
 import {
+  SkipTimesChips,
   SkipTimesMenu,
   type SkipTimesLibrary,
 } from "../src/renderer/src/components/SkipTimesEditor";
@@ -152,6 +153,7 @@ const render = async (media: MediaDetails, lng: "en" | "fr" = "en") => {
   await act(async () =>
     root!.render(
       <I18nextProvider i18n={i18n}>
+        <SkipTimesChips media={media} episodeId="e2" />
         <SkipTimesMenu
           media={media}
           episodeId="e2"
@@ -188,6 +190,23 @@ describe("show page skip times (PLAY-SKIP-09)", () => {
     expect(byId("skip-times-credits-e2").textContent).toBe(
       en.library.skipTimes.setCredits,
     );
+  });
+
+  it("@req PLAY-SKIP-09 shows one chip per intro when the episode has several", async () => {
+    await render(
+      mediaWith([
+        intro,
+        { ...intro, id: "m2", startSeconds: 1200, endSeconds: 1260 },
+        { ...intro, id: "m3", type: "recap", startSeconds: 0, endSeconds: 30 },
+      ]),
+    );
+    const chips = [
+      ...container!.querySelectorAll('[data-testid^="skip-chip-"]'),
+    ].map((chip) => chip.textContent);
+    console.info("[skip-times-editor] chips", JSON.stringify(chips));
+    expect(chips).toHaveLength(2);
+    expect(chips[0]).toContain("1:10");
+    expect(chips[1]).toContain("20:00");
   });
 
   it("@req PLAY-SKIP-09 reads in French", async () => {

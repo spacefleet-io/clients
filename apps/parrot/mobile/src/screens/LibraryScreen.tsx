@@ -283,6 +283,7 @@ export const LibraryScreen = ({ active, viewRequest }: LibraryScreenProps) => {
       <MobileLibraryHeader
         switcher={switcher}
         counts={counts}
+        language={i18n.language}
         filterCount={filterCount}
         tools={view !== "genres"}
         add={{ label: t("shell.addMusic.label"), onPress: () => navigation.navigate("AddMusic"), testID: "library-add-music" }}

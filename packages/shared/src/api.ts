@@ -1,6 +1,6 @@
 import * as sdk from "@space/sdk";
 import { ApiError, apiErrorFromResponse, createSpaceClient, unwrap, type ApiErrorPayload } from "@space/sdk";
-import { createUserStorageTunnelClient, type StorageResealCopy, type StorageTunnelPurpose, type TunnelUploadSource } from "./storageTunnel";
+import { createUserStorageTunnelClient, type StorageDownloadSession, type StorageResealCopy, type StorageTunnelPurpose, type TunnelUploadSource } from "./storageTunnel";
 import type { StorageObjectCounting } from "./storageCounting";
 import { DEFAULT_SPACE_APP_ID, SPACE_APP_HEADER, type SpaceAppId } from "./appScope";
 import { clientIdentityHeaders } from "./appVersion";
@@ -13,6 +13,7 @@ import type { ApiProfile, ProfilesResponse } from "./profiles";
 import type { ProfileAvatarId } from "./profileAvatars";
 import type { ProfileFeatures } from "./appFeatures";
 import type { AccountLanguage } from "./i18n";
+import type { SkipMarkerKind } from "./skipMarkers";
 import { REQUEST_TIMEOUT_ERROR, SIGN_IN_TIMEOUT_MS, isNetworkFailure } from "./signInError";
 import { KEY_STEP_META_TIMEOUT_MS, keyStepMetaErrorClass, type KeyStepMetaRead } from "./keyStepMetaRead";
 import { FOUNDER_NOTICE_SEEN_PATH, FOUNDER_STATUS_PATH, type FounderStatusResponse } from "./founder";
@@ -345,6 +346,10 @@ export type AccountStorageSummary = {
 
 export const getAccountStorage = (token: string): Promise<AccountStorageSummary> =>
   unwrap(sdk.getAccountStorage(scoped(token)));
+
+/** The room left in the account before its limit, what uploads under way reserved counted as taken; null = no limit. */
+export const accountFreeBytes = ({ limitBytes, usedBytes, reservedBytes }: AccountStorageSummary): number | null =>
+  limitBytes == null ? null : Math.max(0, limitBytes - usedBytes - reservedBytes);
 
 export type UpdateSubscriptionOptions = {
   addonCount?: number;
@@ -721,7 +726,7 @@ export type TitleDetails = TitleSearchResult & {
 };
 
 export type MetadataSkipMarker = {
-  type: "intro" | "credits";
+  type: SkipMarkerKind;
   startSeconds: number;
   endSeconds: number | null;
   extendsToEof: boolean;
@@ -732,8 +737,9 @@ export type MetadataSkipMarker = {
 };
 
 /**
- * The metadata service's answer to a `skipMarkers` lookup (META-SKIP-01): the best intro and credits times it knows
- * for one movie or episode (META-SKIP-02). `fetchedAt` is when the service last looked them up. `coverage` has one
+ * The metadata service's answer to a `skipMarkers` lookup (META-SKIP-01): the times it knows for one episode
+ * (META-SKIP-02): every intro, recap, credits and preview when asked for all segments, else the best intro and
+ * credits. `fetchedAt` is when the service last looked them up. `coverage` has one
  * entry for an episode (none for a movie): `hit` when it has times, `miss` otherwise.
  */
 export type MetadataSkipMarkersResult = {
@@ -743,7 +749,7 @@ export type MetadataSkipMarkersResult = {
     seasonNumber: number;
     episodeNumber: number;
     status: "hit" | "miss";
-    markerTypes?: Array<"intro" | "credits">;
+    markerTypes?: SkipMarkerKind[];
   }>;
 };
 
@@ -917,6 +923,11 @@ export type LibraryMeta = {
    * Badger: store whole, convert nothing.
    */
   splitOriginals?: boolean;
+  /**
+   * Parrot only: whether this account's apps move the music stored under recognisable names to neutral ones
+   * (PRIV-SRV-07, `PARROT_MOVE_STORED_NAMES` on the API, nobody unless set). Absent from older servers: move nothing.
+   */
+  moveStoredNames?: boolean;
 };
 
 /**
@@ -1378,6 +1389,10 @@ export const uploadStorageObjectViaTunnel = (
   }
 ) => getStorageTunnelClient().uploadObject(token, objectKey, payload, options);
 
+/** One reused upload session for many objects of one media placement (STOR-REUSE-01). */
+export const openStorageUploadSession = (token: string, session: { placementId: string; clientType?: string; clientVersion?: string }) =>
+  getStorageTunnelClient().createUploadSession(token, session);
+
 export const downloadStorageObjectViaTunnel = (
   token: string,
   objectKey: string,
@@ -1391,6 +1406,12 @@ export const downloadStorageObjectViaTunnel = (
     profileId?: string | null;
   }
 ) => getStorageTunnelClient().downloadObject(token, objectKey, options);
+
+/** One reused download session for many objects of one media (STOR-REUSE-02); `objectKey` names the media. */
+export const openStorageDownloadSession = (
+  token: string,
+  session: { objectKey: string; purpose?: StorageTunnelPurpose; profileId?: string | null; clientType?: string; clientVersion?: string }
+): StorageDownloadSession => getStorageTunnelClient().createDownloadSession(token, session);
 
 /** A media reseal run's progress (STOR-RESEAL-02): totals, done, kept, and one page of the objects still waiting. */
 export type MediaResealProgress = sdk.GetMediaResealRunResponses[200];

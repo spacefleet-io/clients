@@ -1343,6 +1343,7 @@ export default function Library({ t, state, onState }: Props) {
           }}
           genresTab={{ label: t("library.genres"), open: genresTab, onOpen: () => setGenresTab(true) }}
           counts={counts}
+          language={language}
           prefs={shown.prefs}
           onPrefs={shown.setPrefs}
           genres={shown.genres}

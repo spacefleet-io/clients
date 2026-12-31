@@ -5,6 +5,7 @@
  * @req DODO-OFFL-01[dodo]
  * @req DODO-OFFL-04[dodo]
  * @req DODO-SYNC-01[dodo]
+ * @req DODO-SYNC-02[dodo]
  * @req DODO-SYNC-03[dodo]
  * @why A book with a text and a recording opens as either, at the profile's one place; a recording that is played is
  *   fetched part by part and leaves nothing on the device. Saved by hand, it is here whole, through the device's own
@@ -25,7 +26,7 @@ const library = () => {
     for (let idx = 0; idx < 3; idx++) {
       db.run("INSERT INTO book_file_chunks (book_file_id, idx, object_key, plain_offset, plain_size) VALUES (?, ?, ?, ?, 10)", [id, idx, `${id}/${idx}`, idx * 10]);
     }
-    if (format !== "epub" && format !== "cbz") db.run("INSERT INTO audiobooks (book_file_id, narrators, duration_ms, parts, chapters) VALUES (?, '[]', 1000, '[]', '[]')", [id]);
+    if (format !== "epub" && format !== "cbr") db.run("INSERT INTO audiobooks (book_file_id, narrators, duration_ms, parts, chapters) VALUES (?, '[]', 1000, '[]', '[]')", [id]);
   };
   for (const id of ["both", "sound", "comic"]) {
     db.run("INSERT INTO books (id, kind, title, sort_title, authors, sort_author, created_at) VALUES (?, 'book', ?, ?, '[]', '', 1)", [id, id, id]);
@@ -35,15 +36,16 @@ const library = () => {
   file("both", "text", "epub", 2);
   file("spoken", "first", "m4b", 1);
   file("sound", "alone", "m4b", 1);
-  file("comic", "pages", "cbz", 1);
+  file("comic", "pages", "cbr", 1);
+  db.run("INSERT INTO comic_pages (book_file_id, pages) VALUES ('pages', '[1]')");
   return db;
 };
 
-test("a book's text and its first recording are told apart; a file that is neither has no place here", () => {
+test("a book's text, a comic's pages and the first recording are told apart", () => {
   const db = library();
   const files = bookFilesOf(db.prepare(bookChunksSql(false)).all() as BookChunkRow[]);
   const ids = [...files].map(([book, { text, recording }]) => [book, text?.fileId, recording?.fileId]);
-  expect(ids.sort()).toEqual([["both", "text", "first"], ["sound", undefined, "alone"], ["spoken", "text", "first"]]);
+  expect(ids.sort()).toEqual([["both", "text", "first"], ["comic", "pages", undefined], ["sound", undefined, "alone"], ["spoken", "text", "first"]]);
   expect(files.get("both")!.recording!.chunks.map(({ plainOffset }) => plainOffset)).toEqual([0, 10, 20]);
   const one = (id: string) => bookFilesOf(db.prepare(bookChunksSql(true)).all(id) as BookChunkRow[]);
   expect(one("sound").size).toBe(1);
@@ -79,6 +81,8 @@ const device = (options: Partial<BookReadingOptions> = {}, db = library(), reach
         positions: [{ profileId: "ann", bookId: "both", ...reached, cfi: "epubcfi(/6/4)", seq: 1, device: "other", savedAt: 1 }],
         looks: [],
         marks: [],
+        views: [],
+        shelves: new Map(),
         books: new Map([["both", "both"], ["spoken", "both"], ["sound", "sound"]]),
       }),
       editRecords: async () => {},
@@ -131,6 +135,41 @@ test("switching keeps the chapter when the two list the same ones, and else the 
   expect(await switched("text", { fileId: "first", fraction: 0.6 }, listed)).toEqual({ cfi: "", fraction: 0.5 });
   expect(await switched("recording", { fileId: "text", fraction: 0.5 }, "[]")).toEqual({ cfi: "", fraction: 0.5 });
   expect(await switched("text", { fileId: "text", fraction: 0.5 }, listed)).toEqual({ cfi: "epubcfi(/6/4)", fraction: 0.5 });
+});
+
+test("a book opened where its other version was left can read that version, as it was left, without keeping any of it", async () => {
+  const { reading, kept, downloads } = device();
+  await reading.load();
+  const text = { bookId: "both", fileId: "text", sizeBytes: SIZE };
+  expect(await reading.openRecording("both")).toMatchObject({ ok: true, other: { file: text, durationMs: 1000, place: { cfi: "epubcfi(/6/4)", fraction: 0.5 }, kept: false } });
+  expect([...(await reading.readOther(8, 4))]).toEqual([0, 0, 1, 1]);
+  expect(downloads.sort()).toEqual(["text/0", "text/1"]);
+  expect(kept.size).toBe(0);
+  await reading.close();
+  await expect(reading.readOther(0, 1)).rejects.toThrow();
+
+  await reading.save(["both"]);
+  await reading.fetchSaved();
+  downloads.length = 0;
+  expect(await reading.openRecording("both")).toMatchObject({ other: { kept: true } });
+  expect([...(await reading.readOther(0, 2))]).toEqual([0, 0]);
+  expect(downloads).toEqual([]);
+});
+
+test("a book opened at its own place, or alone, has no other version to match", async () => {
+  const { reading } = device();
+  await reading.load();
+  expect(await reading.open("both")).toMatchObject({ ok: true, other: null });
+  await expect(reading.readOther(0, 1)).rejects.toThrow();
+  expect(await reading.openRecording("sound")).toMatchObject({ ok: true, other: null });
+});
+
+// @req DODO-FMT-13[dodo]
+test("a comic opens with the list of its pages, and any other book without one", async () => {
+  const { reading } = device();
+  await reading.load();
+  expect(await reading.open("comic")).toMatchObject({ ok: true, pageList: "[1]" });
+  expect(await reading.open("both")).toMatchObject({ ok: true, pageList: null });
 });
 
 test("a book's two versions are saved, and given up, each on its own", async () => {

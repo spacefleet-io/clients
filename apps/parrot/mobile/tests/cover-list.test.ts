@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
 }));
 const log = (step: string, detail: unknown) => console.info(`[PARROT-MOBILE-COVER-LIST-001] ${step}`, JSON.stringify(detail));
 
+vi.mock("@space/mobile-upload/deflate", async () => ({ nativeDeflateCodec: (await import("@space/mobile-shell/libraryOps")).fflateCodec }));
 // The phone's crypto native module; node's own crypto has the same createHash/randomUUID calls the library uses.
 // vi.mock factories are hoisted above imports, so the real module is loaded through vi.importActual.
 vi.mock("react-native-quick-crypto", async () => ({ default: await vi.importActual("node:crypto") }));
@@ -29,7 +30,7 @@ vi.mock("react-native-fs", () => ({
     DocumentDirectoryPath: "/data/app/files",
     CachesDirectoryPath: "/data/app/cache",
     mkdir: async () => undefined,
-    writeFile: async () => undefined,
+    appendFile: async () => undefined,
     unlink: async () => undefined,
     moveFile: async () => undefined,
     exists: async () => false,
@@ -85,7 +86,7 @@ vi.mock("@space/shared/api", () => ({
   },
 }));
 vi.mock("@space/mobile-shell/librarySnapshot", () => ({
-  openRemoteLibrarySnapshot: async () => ({ dbBytes: new Uint8Array([1]), snapshotVersion: 7 }),
+  openRemoteLibrarySnapshot: async () => ({ dbBytes: new Uint8Array(100), snapshotVersion: 7 }),
 }));
 vi.mock("@space/mobile-shell/libraryEnvelope", () => ({ decryptBytesToBytes: async (_key: string, bytes: Uint8Array) => bytes }));
 vi.mock("@space/library-db-definition/storageFormat", () => ({ STORAGE_FORMAT_VERSION: 1 }));
@@ -161,7 +162,7 @@ describe("the phone's album lists", () => {
     // A tile then asks for its own (small) picture through the screens' cover source; the list does not wait for it.
     const source = phoneCoverSource();
     expect(source).not.toBeNull();
-    void source!.uriFor(parrotCoverThumbKey(albums[1]!));
+    void source!.ask(parrotCoverThumbKey(albums[1]!)!, () => ({ onScreen: true, inRow: true, row: 0, column: 0 }));
     // A second tile with the same album shares the download.
     void coverUri("assets/small-new");
     await vi.waitFor(() => expect(state.downloads).toEqual(["assets/small-new"]));

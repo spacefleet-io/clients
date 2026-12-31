@@ -70,16 +70,22 @@ final class SourceFiles {
     return try urls.map { url in
       let folder = UUID().uuidString
       let target = copies.appendingPathComponent(folder, isDirectory: true)
-      try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
       let name = url.lastPathComponent
       let file = target.appendingPathComponent(name)
-      try access(url) {
-        if url.resolvingSymlinksInPath().path.hasPrefix(home) { try FileManager.default.moveItem(at: url, to: file) }
-        else { try FileManager.default.copyItem(at: url, to: file) }
-      }
       let uri = "copy:\(folder)/\(name)"
+      // Before the folder is there: `releaseUnused` runs at the same moment when this share started the app.
       lock.withLock { _ = fresh.insert(uri) }
-      return SourceFile(uri: uri, name: name, size: try size(file), relativePath: name)
+      do {
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        try access(url) {
+          if url.resolvingSymlinksInPath().path.hasPrefix(home) { try FileManager.default.moveItem(at: url, to: file) }
+          else { try FileManager.default.copyItem(at: url, to: file) }
+        }
+        return SourceFile(uri: uri, name: name, size: try size(file), relativePath: name)
+      } catch {
+        release(uri)
+        throw error
+      }
     }
   }
 
@@ -122,8 +128,10 @@ final class SourceFiles {
 
   /// Deletes every copy an earlier run of the app left that no import in `needed` reads.
   func releaseUnused(_ needed: [String]) {
+    // Listed before asking what is in use: a copy started in between is then not in the list.
+    let folders = (try? FileManager.default.contentsOfDirectory(atPath: copies.path)) ?? []
     let inUse = Set((needed + lock.withLock { Array(fresh) }).compactMap(copyFolder))
-    for folder in (try? FileManager.default.contentsOfDirectory(atPath: copies.path)) ?? [] where !inUse.contains(folder) {
+    for folder in folders where !inUse.contains(folder) {
       try? FileManager.default.removeItem(at: copies.appendingPathComponent(folder))
     }
   }

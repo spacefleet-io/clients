@@ -5,7 +5,8 @@
 -- Scenarios: normal | slow | pause | next-episode | eof-premature |
 --            eof-natural | eof-seek-in-credits | eof-hiccup-in-credits |
 --            eof-seekbar-to-end | credits-autoplay-off |
---            credits-last-episode-autoplay-off | end-pill-waits
+--            credits-last-episode-autoplay-off | end-pill-waits |
+--            recap-preview-wait | two-intros
 
 local here = arg[0]:match("^(.*)[/\\]") or "."
 package.path = here .. "/?.lua;" .. package.path
@@ -240,6 +241,25 @@ elseif scenario == "end-pill-waits" then
   M.play(2)
   checkpoint("after-eof")
   result.nextEpisodeRequests = next_episode_requests()
+elseif scenario == "recap-preview-wait" then
+  -- PLAY-SKIP-12: a recap only offers a button and a preview offers nothing,
+  -- even when the marker carries autoSkip.
+  boot(5, {
+    { type = "recap", startSeconds = 10, endSeconds = 60, autoSkip = true },
+    { type = "preview", startSeconds = 1100, endSeconds = 1150, autoSkip = true },
+  })
+  M.play(20)
+  checkpoint("in-recap")
+  M.script_message("sf-skip-confirm")
+  M.set_prop("time-pos", 1095)
+  M.play(20)
+  checkpoint("in-preview")
+  M.script_message("sf-skip-confirm")
+elseif scenario == "two-intros" then
+  boot(55, { INTRO, { type = "intro", startSeconds = 800, endSeconds = 860, autoSkip = true } })
+  M.play(30, nil, first_fire)
+  M.set_prop("time-pos", 795)
+  M.play(30, nil, function() return #fires > 1 end)
 else
   error("unknown scenario " .. scenario)
 end

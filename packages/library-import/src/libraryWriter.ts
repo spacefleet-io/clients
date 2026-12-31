@@ -27,6 +27,13 @@ export type LibraryWriterOptions<Db extends { close: () => void }, Op> = {
    * and fail with version_conflict. Without it, publishes go out at once.
    */
   saveTurn?: (save: () => Promise<void>) => Promise<void>;
+  /**
+   * Runs one publish again until the connection is back (INGS-RESUME-01). It waits outside the save turn, so the app's
+   * own saves are not held behind an import.
+   */
+  whenConnected?: <T>(work: () => Promise<T>) => Promise<T>;
+  /** The import stops: a failed publish is not tried again. */
+  signal?: AbortSignal;
   /** A publish went out, still inside the save turn: `db` is the writer's own and changes after this returns. */
   onPublished?: (published: { version: number; db: Db }) => void | Promise<void>;
   /** The last publish of the import starts. */
@@ -123,7 +130,8 @@ export const createLibraryWriter = <Db extends { close: () => void }, Op>(option
         if (state) await options.onPublished?.({ version, db: state.db });
       };
       try {
-        await (options.saveTurn ? options.saveTurn(save) : save());
+        const send = () => (options.saveTurn ? options.saveTurn(save) : save());
+        await (options.whenConnected ? options.whenConnected(send) : send());
       } catch (error) {
         if (!state) {
           log(`publish of ${batch.length} op(s) dropped: ${errorText(error)}`);
@@ -133,7 +141,7 @@ export const createLibraryWriter = <Db extends { close: () => void }, Op>(option
         }
         pending = [...batch, ...pending];
         failures += 1;
-        if (final || failures >= PUBLISH_FAILURES_IN_A_ROW) {
+        if (final || failures >= PUBLISH_FAILURES_IN_A_ROW || options.signal?.aborted) {
           for (const waiter of batchWaiters) waiter.reject(error);
           if (final) throw error;
           log(`publish failed ${failures} times in a row (${errorText(error)}); its ${batchWaiters.length} job(s) fail, its ${batch.length} op(s) go out with the next publish`);
@@ -149,8 +157,8 @@ export const createLibraryWriter = <Db extends { close: () => void }, Op>(option
     };
     const out = run().finally(() => {
       publishing = null;
-      // A failed publish between jobs is tried again after the batch wait.
-      if (pending.length || waiters.length) schedule();
+      // A failed publish between jobs is tried again after the batch wait; never once the import stops, where each try would fail at once.
+      if (!options.signal?.aborted && (pending.length || waiters.length)) schedule();
     });
     publishing = out.catch(() => undefined);
     return out;

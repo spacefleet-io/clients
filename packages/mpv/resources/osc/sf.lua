@@ -577,12 +577,20 @@ local function active_marker(time_pos)
   if type(time_pos) ~= "number" then
     return nil
   end
+  -- Where times overlap, an intro or the credits win over a recap. Preview
+  -- times are stored but offer nothing (PLAY-SKIP-12).
+  local recap = nil
   for _, marker in ipairs(playback_state.markers) do
     if time_pos >= marker.startSeconds and time_pos < marker.endSeconds then
-      return marker
+      if marker.type == "intro" or marker.type == "credits" then
+        return marker
+      end
+      if marker.type == "recap" then
+        recap = recap or marker
+      end
     end
   end
-  return nil
+  return recap
 end
 
 local function marker_identity(marker)
@@ -609,6 +617,7 @@ local AUDIO_RETRY_NOTICE_SECONDS = 2
 local skip_text = {
   skipIntro = "Skip intro",
   skipCredits = "Skip credits",
+  skipRecap = "Skip recap",
   nextEpisode = "Next episode",
   nextEpisodeIn = "Next episode will start in",
   openingNextEpisode = "Opening next episode",
@@ -713,6 +722,17 @@ local function current_pill_action()
         countdown = autoplay and remaining or nil,
       }
     end
+  end
+
+  -- PLAY-SKIP-12: a recap is never skipped on its own.
+  if marker and marker.type == "recap" then
+    return {
+      kind = "skip_recap",
+      label = skip_text.skipRecap,
+      marker = marker,
+      autoSkip = false,
+      countdown = math.max(0, (marker.endSeconds or 0) - (time_pos or 0)),
+    }
   end
 
   return nil
@@ -893,13 +913,19 @@ local SKIP_PANEL_HEIGHT = 214
 local SKIP_MIN_LENGTH_SECONDS = 1
 local SKIP_DRAG_SEEK_INTERVAL_SECONDS = 0.08
 
-local function skip_marker_of(kind)
+-- The marker of a kind at `now`, else the closest one (an episode can have
+-- several intros).
+local function skip_marker_of(kind, now)
+  local best, best_distance = nil, nil
   for _, marker in ipairs(playback_state.markers) do
     if marker.type == kind then
-      return marker
+      local distance = math.max(marker.startSeconds - now, now - marker.endSeconds, 0)
+      if not best or distance < best_distance then
+        best, best_distance = marker, distance
+      end
     end
   end
-  return nil
+  return best
 end
 
 local function skip_seconds(value)
@@ -1516,7 +1542,7 @@ local function open_skip_menu()
     return
   end
   local items, actions = {}, {}
-  local intro, credits = skip_marker_of("intro"), skip_marker_of("credits")
+  local intro, credits = skip_marker_of("intro", now), skip_marker_of("credits", now)
   if intro then
     table.insert(items, skip_text.changeIntroTimes)
     table.insert(actions, function() open_skip_panel("intro", intro.startSeconds, intro.endSeconds) end)
@@ -1580,7 +1606,9 @@ local function trigger_active_action()
   if not action then
     return false
   end
-  if action.kind == "skip_intro" or action.kind == "skip_credits" then
+  if action.kind == "skip_intro" or action.kind == "skip_credits"
+    or action.kind == "skip_recap"
+  then
     local marker = action.marker
     if not marker then
       return false
@@ -2004,8 +2032,8 @@ local function apply_playback_json(payload)
           type = marker.type,
           startSeconds = marker.startSeconds,
           endSeconds = marker.endSeconds,
-          -- PLAY-SKIP-02: credits are never skipped on their own.
-          autoSkip = marker.autoSkip == true and marker.type ~= "credits",
+          -- PLAY-SKIP-02, PLAY-SKIP-12: only an intro is ever skipped on its own.
+          autoSkip = marker.autoSkip == true and marker.type == "intro",
           ask = marker.ask == true,
         })
         msg.info(string.format(

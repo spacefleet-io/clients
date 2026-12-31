@@ -1,6 +1,7 @@
 /**
  * @test-id DODO-INGEST-AUDIOBOOKS-001
  * @level unit (real recordings from packages/dodo-core/testing/fixtures/audio)
+ * @req DODO-FMT-01[dodo]
  * @req DODO-FMT-08[dodo]
  * @req DODO-ADD-02[dodo]
  * @req DODO-ADD-05[dodo]
@@ -17,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { audiobookHash } from "@space/dodo-core/audio";
 import { openCover } from "@space/library-import/covers";
 import { decryptMediaObject } from "@space/media-crypto";
-import { contentPlacementId } from "@space/shared/contentId";
+import { storedFileNames } from "@space/shared/storedNames";
 import jpeg from "jpeg-js";
 import { audiobookFailure, groupPickedAudio, type PickedAudiobook } from "../src/audiobooks";
 import { importDodoFiles } from "../src/importJobs";
@@ -56,7 +57,8 @@ const run = (server: ReturnType<typeof createFakeServer>, files: string[], audio
     libraryKeyBase64,
     clientType: "dodo-desktop",
     transport,
-    readPdf: () => Promise.reject(new Error("no PDF expected")),
+    describeInPage: () => Promise.reject(new Error("no PDF expected")),
+    drawCover: () => Promise.reject(new Error("no drawing expected")),
     audiobooks,
   });
 const stored = (server: ReturnType<typeof createFakeServer>) =>
@@ -132,7 +134,8 @@ describe("importing audiobooks on a computer", () => {
       { name: "2.mp3", sizeBytes: two.length },
     ]);
     expect(library.chunks.map(({ plain_offset }) => plain_offset)).toEqual([0, one.length, one.length + 1024 * 1024, one.length + 2 * 1024 * 1024]);
-    expect(String(library.chunks[0]!.object_key)).toStartWith(`media/${contentPlacementId("dodo", "u1", hash)}/`);
+    const names = storedFileNames({ libraryKey: Buffer.from(libraryKeyBase64, "base64"), appId: "dodo", fileHash: hash });
+    expect(library.chunks.map(({ object_key }) => object_key)).toEqual([0, 1, 2, 3].map((idx) => `media/${names.placementId}/${names.piece("whole", idx)}`));
     expect(sha256(Buffer.concat(stored(server)))).toBe(sha256(Buffer.concat([one, two])));
     expect(library.books[0]!.cover_object_key).not.toBeNull();
 

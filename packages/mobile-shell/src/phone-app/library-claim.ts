@@ -5,6 +5,7 @@
 import { Buffer } from "buffer";
 import { Platform } from "react-native";
 import crypto from "react-native-quick-crypto";
+import type { LaterDeflateCodec } from "@space/library-db-definition/payloadCompression";
 import { publishLibrarySnapshotWith, type LibrarySnapshotPublishDeps } from "@space/library-db-definition/snapshotPublish";
 import { STORAGE_FORMAT_VERSION } from "@space/library-db-definition/storageFormat";
 import { getLibraryMeta, putLibraryDb, uploadStorageObjectViaTunnel } from "@space/shared/api";
@@ -13,7 +14,6 @@ import { TRUSTED_CHUNK_REFS_VERSION } from "@space/shared/contracts/library";
 import { appSqliteDb } from "../appData";
 import { keptLibraryKeyIsStale, keptLibraryKeyVerdict } from "../keptLibraryKey";
 import { decryptBase64ToBytes, encryptBytesToBytes } from "../libraryEnvelope";
-import { fflateCodec } from "../libraryOps";
 
 type Log = (event: string, payload: Record<string, unknown>) => void;
 
@@ -49,6 +49,8 @@ export type PhoneLibraryPublisher = {
   app: SpaceAppId;
   /** The app's operation format, sent with each snapshot so an older app refuses what it cannot read. */
   opStreamVersion: number;
+  /** Compresses the whole library, so in native code: in JavaScript a big one stops the app for seconds (LIB-FMT-07). */
+  codec: LaterDeflateCodec;
   /** Waited for before each part is sent, so a save yields to what the user is waiting for. */
   beforeChunk?: () => Promise<void>;
   log: Log;
@@ -56,11 +58,11 @@ export type PhoneLibraryPublisher = {
 
 /** Publishing a snapshot from this phone under `current()`'s session. */
 export const phoneSnapshotPublishDeps = (
-  { app, opStreamVersion, beforeChunk, log }: PhoneLibraryPublisher,
+  { app, opStreamVersion, codec, beforeChunk, log }: PhoneLibraryPublisher,
   current: () => { token: string; libraryKey: string },
 ): LibrarySnapshotPublishDeps => ({
   seal: (plaintext) => encryptBytesToBytes(current().libraryKey, plaintext),
-  codec: fflateCodec,
+  codec,
   sha256Hex: async (bytes) => crypto.createHash("sha256").update(Buffer.from(bytes)).digest("hex") as string,
   randomId: () => crypto.randomUUID(),
   uploadChunk: async (objectKey, bytes) => {

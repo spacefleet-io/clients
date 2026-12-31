@@ -167,7 +167,7 @@ vi.mock("../src/screens/sky", async () => {
 });
 vi.mock("../src/screens/art", () => ({ ParrotArt: () => null }));
 vi.mock("../src/screens/ui", () => ({ ErrorText: () => null }));
-vi.mock("../src/screens/pageBack", () => ({ PageBackButton: () => null, PAGE_BACK_ROW: 60, usePageTop: () => 60 }));
+vi.mock("../src/screens/pageBack", () => ({ PageBackButton: () => null, PAGE_BACK_ROW: 60, usePageTop: () => 60, usePageBottom: () => 0 }));
 vi.mock("../src/screens/SongListRow", async () => {
   const react = await vi.importActual<typeof import("react")>("react");
   return {

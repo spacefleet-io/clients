@@ -19,6 +19,16 @@ const sourceOf = (bytes: Uint8Array) => ({ size: bytes.length, read: async (offs
 const read = (bytes: Uint8Array, name = "file.mp3") => describeAudio(sourceOf(bytes), name);
 const latin1 = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0));
 
+/** A recording with these ID3v2.3 tags alone. */
+const tagged = (tags: Record<string, string>) => {
+  const sized = (length: number, bits: number) => [3, 2, 1, 0].map((place) => (length >> (bits * place)) & ((1 << bits) - 1));
+  const frames = Object.entries(tags).flatMap(([id, text]) => {
+    const body = [0, ...latin1(id === "COMM" ? `eng\0${text}` : text)];
+    return [...latin1(id), ...sized(body.length, 8), 0, 0, ...body];
+  });
+  return new Uint8Array([...latin1("ID3"), 3, 0, 0, ...sized(frames.length, 7), ...frames, ...recording("unmarked.mp3")]);
+};
+
 /** `bytes` with every `from` replaced by `to`, of the same length. */
 const withText = (bytes: Uint8Array, from: string, to: string) => latin1(Buffer.from(bytes).toString("latin1").replaceAll(from, to));
 
@@ -82,6 +92,23 @@ describe("one file", () => {
     expect([both.info.authors, both.narrators]).toEqual([["Jules Verne"], ["Ann Reader"]]);
     const alone = (await read(withText(m4b, "Jules Verne; Louis Mercier", "Ann Reader                ")))!;
     expect([alone.info.authors, alone.narrators]).toEqual([["Ann Reader"], []]);
+  });
+
+  it("the narrators a comment or the title names are not the authors, even listed as the album's artist", async () => {
+    const shop = "Around the Moon - Jules Verne - 1870\r\n\r\nBy: Jules Verne\r\nNarrated by: Ann Reader, Bob Voice\r\nLength: 6 hrs";
+    const copied = (await read(tagged({ TALB: "Around the Moon", TPE1: "Jules Verne", TPE2: "Ann Reader, Bob Voice", COMM: shop })))!;
+    expect([copied.info.authors, copied.narrators]).toEqual([["Jules Verne"], ["Ann Reader", "Bob Voice"]]);
+    const own = (await read(tagged({ TPE1: "Jules Verne", TPE2: "Jules Verne", COMM: "Narrated by: Jules Verne" })))!;
+    expect([own.info.authors, own.narrators]).toEqual([["Jules Verne"], ["Jules Verne"]]);
+    const titled = (await read(tagged({ TALB: "Around the Moon - Performed by Bob Voice (Unabridged)", TPE1: "Jules Verne" })))!;
+    expect([titled.info.title, titled.info.authors, titled.narrators]).toEqual(["Around the Moon", ["Jules Verne"], ["Bob Voice"]]);
+    const written = (await read(tagged({ TPE1: "Louis Mercier", TPE2: "Jules Verne", TCOM: "Jules Verne" })))!;
+    expect(written.info.authors).toEqual(["Jules Verne"]);
+  });
+
+  it("names written with underscores for spaces are read with spaces", async () => {
+    const book = (await read(tagged({ TALB: "AUTOUR_DE_LA_LUNE", TIT2: "01_CHAPITRE", TPE1: "JULES_VERNE" })))!;
+    expect([book.album, book.title, book.info.title, book.info.authors]).toEqual(["AUTOUR DE LA LUNE", "01 CHAPITRE", "AUTOUR DE LA LUNE", ["JULES VERNE"]]);
   });
 
   it.each([

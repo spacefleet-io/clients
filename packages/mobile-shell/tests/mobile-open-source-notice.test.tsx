@@ -52,6 +52,14 @@ describe("MobileOpenSourceNotice", () => {
     expect(PUBLIC_CLIENT_REPO_URL).toBe("https://github.com/spacefleet-io/clients");
   });
 
+  it("credits the speech recogniser in Dodo, in the app's language", () => {
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(<MobileOpenSourceNotice language="fr" product="dodo" openLinks />);
+    });
+    expect(texts(renderer).at(-1)).toBe("Reconnaissance vocale : whisper.cpp des auteurs de ggml et modèle Whisper d'OpenAI, sous licence MIT.");
+  });
+
   it("@req UX-SET-03 TV: GPL line, the address as text and a QR code, nothing to open", () => {
     let renderer!: ReactTestRenderer;
     act(() => {

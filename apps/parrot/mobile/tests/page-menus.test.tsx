@@ -128,7 +128,7 @@ vi.mock("../src/screens/sky", () => ({ ParrotSky: "ParrotSky", PLAYER_TINT: "tin
 vi.mock("../src/screens/art", () => ({ ParrotArt: "ParrotArt", WaveSeek: "WaveSeek", useWaveSeekScrub: () => ({ shown: (progress: number) => progress }) }));
 vi.mock("../src/screens/PlayerLyrics", () => ({ PlayerLyrics: "PlayerLyrics" }));
 vi.mock("../src/screens/AlbumGrid", () => ({ AlbumGrid: "AlbumGrid" }));
-vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", PAGE_BACK_ROW: 60, usePageTop: () => 100 }));
+vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", PAGE_BACK_ROW: 60, usePageTop: () => 100, usePageBottom: () => 0 }));
 vi.mock("../src/screens/SongListRow", () => ({ SongListRow: "SongListRow", songRowNames: () => [] }));
 
 import { PlayerScreen } from "../src/screens/PlayerScreen";

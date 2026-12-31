@@ -13,7 +13,6 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.Collections
-import java.util.UUID
 
 internal class SourceFile(val uri: Uri, val name: String, val size: Long, val relativePath: String = name)
 
@@ -24,27 +23,27 @@ internal class SourceFile(val uri: Uri, val name: String, val size: Long, val re
  */
 internal class SourceFiles(private val context: Context) {
     private val resolver get() = context.contentResolver
-    private val copies = File(context.noBackupFilesDir, "space-upload/copies")
+    private val copies = FileCopies(File(context.noBackupFilesDir, "space-upload/copies"))
 
-    /** Given out since the app started: they may be on a review screen, in no import yet, so [releaseUnused] skips them. */
+    /** Picked since the app started: they may be on a review screen, in no import yet, so [releaseUnused] skips them. */
     private val fresh = Collections.synchronizedSet(HashSet<String>())
 
     fun picked(uris: List<Uri>): List<SourceFile> {
         val known = resolver.persistedUriPermissions.mapTo(HashSet()) { it.uri }
         var room = PERMISSION_LIMIT - known.size
         return uris.map { uri ->
+            fresh.add(uri.toString())
             val kept = uri in known || (room > 0 && keepPermission(uri).also { if (it) room -= 1 })
-            val file = if (kept) describe(uri) else null
-            (file ?: copy(uri)).also { fresh.add(it.uri.toString()) }
+            (if (kept) describe(uri) else null) ?: copy(uri)
         }
     }
 
-    fun shared(uris: List<Uri>): List<SourceFile> = uris.map { uri -> copy(uri).also { fresh.add(it.uri.toString()) } }
+    fun shared(uris: List<Uri>): List<SourceFile> = uris.map(::copy)
 
     /** Every file under a picked folder, with its path starting at the folder's own name. */
     fun folder(tree: Uri): List<SourceFile> {
-        if (!keepPermission(tree)) throw IOException("folder_permission_refused")
         fresh.add(tree.toString())
+        if (!keepPermission(tree)) throw IOException("folder_permission_refused")
         val rootId = DocumentsContract.getTreeDocumentId(tree)
         val rootName = resolver.query(DocumentsContract.buildDocumentUriUsingTree(tree, rootId), arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "folder"
@@ -83,8 +82,7 @@ internal class SourceFiles(private val context: Context) {
     fun release(uri: Uri) {
         fresh.remove(uri.toString())
         if (uri.scheme == "file") {
-            val folder = File(uri.path ?: return).parentFile ?: return
-            if (folder.parentFile == copies) folder.deleteRecursively()
+            copies.delete(File(uri.path ?: return))
         } else if (resolver.persistedUriPermissions.any { it.uri == uri }) {
             resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -92,11 +90,10 @@ internal class SourceFiles(private val context: Context) {
 
     /** Gives back everything an earlier run of the app left that no import in [needed] reads. */
     fun releaseUnused(needed: Set<String>) {
+        copies.deleteUnused(needed.map(Uri::parse).filter { it.scheme == "file" }.mapNotNullTo(HashSet()) { uri -> uri.path?.let(::File) })
+        val permissions = resolver.persistedUriPermissions
         val inUse = synchronized(fresh) { needed + fresh }
-        copies.listFiles()?.forEach { folder ->
-            if (inUse.none { it.startsWith(Uri.fromFile(folder).toString() + "/") }) folder.deleteRecursively()
-        }
-        resolver.persistedUriPermissions.forEach { permission ->
+        permissions.forEach { permission ->
             val uri = permission.uri.toString()
             if (inUse.none { it == uri || it.startsWith("$uri/document/") }) {
                 resolver.releasePersistableUriPermission(permission.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -128,18 +125,8 @@ internal class SourceFiles(private val context: Context) {
     }
 
     private fun copy(uri: Uri): SourceFile {
-        val name = nameAndSize(uri).first.replace('/', '_')
-        val folder = File(copies, UUID.randomUUID().toString())
-        if (!folder.mkdirs()) throw IOException("copy_failed")
-        val target = File(folder, name)
-        try {
-            val input = resolver.openInputStream(uri) ?: throw IOException("file_unreadable")
-            input.use { from -> target.outputStream().use { from.copyTo(it, 1 shl 16) } }
-        } catch (error: Exception) {
-            folder.deleteRecursively()
-            throw error
-        }
-        return SourceFile(Uri.fromFile(target), name, target.length())
+        val file = copies.add(nameAndSize(uri).first) { resolver.openInputStream(uri) ?: throw IOException("file_unreadable") }
+        return SourceFile(Uri.fromFile(file), file.name, file.length())
     }
 
     companion object {

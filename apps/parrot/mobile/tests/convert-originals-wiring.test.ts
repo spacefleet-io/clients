@@ -16,11 +16,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ParrotCore from "@space/parrot-core";
 import { createParrotOp, type ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import { PARROT_LIBRARY_MIGRATIONS, PARROT_LIBRARY_SCHEMA_VERSION } from "@space/parrot-library-db-definition/migrations";
 import { buildMediaObjectKey } from "@space/shared/storagePlacement";
+import { convertedNames, isRecognisableStoredKey } from "@space/shared/storedNames";
 import { decryptMediaObject, encryptMediaObject } from "@space/media-crypto";
 
 const T = "[PARROT-MOBILE-CONVERT-WIRING-001]";
@@ -29,6 +30,8 @@ const log = (step: string, detail: unknown = {}) => console.info(T, step, JSON.s
 const state = vi.hoisted(() => ({
   db: null as null | DatabaseSync,
   version: 7,
+  /** What the server's library meta says of the move (PRIV-SRV-07). */
+  moveStoredNames: false,
   storage: new Map<string, string>(),
   store: new Map<string, Uint8Array>(),
   downloads: [] as Array<{ key: string; purpose: unknown }>,
@@ -44,13 +47,14 @@ const state = vi.hoisted(() => ({
   deleting: async () => undefined as void,
 }));
 
+vi.mock("@space/mobile-upload/deflate", async () => ({ nativeDeflateCodec: (await import("@space/mobile-shell/libraryOps")).fflateCodec }));
 vi.mock("react-native-quick-crypto", async () => ({ default: await vi.importActual("node:crypto") }));
 vi.mock("react-native-fs", () => ({
   default: {
     DocumentDirectoryPath: "/data/app/files",
     CachesDirectoryPath: "/data/app/cache",
     mkdir: async () => undefined,
-    writeFile: async () => undefined,
+    appendFile: async () => undefined,
     unlink: async () => undefined,
     moveFile: async () => undefined,
     exists: async () => false,
@@ -80,6 +84,9 @@ vi.mock("@space/shared/api", async () => {
   const { buildMediaObjectKey } = await vi.importActual<typeof import("@space/shared/storagePlacement")>("@space/shared/storagePlacement");
   return {
     getLibraryDb: async () => ({}),
+    getLibraryMeta: async () => ({ snapshotVersion: state.version, splitOriginals: true, moveStoredNames: state.moveStoredNames }),
+    getAccountStorage: async () => ({ limitBytes: null, usedBytes: 0, reservedBytes: 0 }),
+    accountFreeBytes: () => null,
     downloadStorageObjectViaTunnel: async (_token: string, key: string, options: { purpose?: string }) => {
       state.downloads.push({ key, purpose: options?.purpose });
       const sealed = state.store.get(key);
@@ -109,7 +116,7 @@ vi.mock("@space/sdk", async (importOriginal) => ({
   unwrap: async <R,>(call: Promise<{ data: R }>) => (await call).data,
 }));
 vi.mock("@space/mobile-shell/librarySnapshot", () => ({
-  openRemoteLibrarySnapshot: async () => ({ dbBytes: new Uint8Array([1]), snapshotVersion: 7 }),
+  openRemoteLibrarySnapshot: async () => ({ dbBytes: new Uint8Array(100), snapshotVersion: 7 }),
 }));
 vi.mock("@space/mobile-shell/libraryEnvelope", () => ({
   decryptBytesToBytes: async (_key: string, bytes: Uint8Array) => bytes,
@@ -132,7 +139,7 @@ vi.mock("../src/lib/saveEdits", async () => {
   };
   let queue: Promise<unknown> = Promise.resolve();
   return {
-    createPhoneOpsSaver: () => ({
+    createPhoneOpsSaver: (deps: { published: (version: number) => void }) => ({
       serial: <R,>(task: () => Promise<R>) => {
         const next = queue.then(task, task);
         queue = next.catch(() => undefined);
@@ -149,6 +156,7 @@ vi.mock("../src/lib/saveEdits", async () => {
         apply(published);
         state.saves.push(`${label}: ${published.map((op) => op.type).join(",")}`);
         state.version += 1;
+        deps.published(state.version);
         return state.version;
       },
       save: async () => state.version,
@@ -162,7 +170,7 @@ import { phoneChunkReads } from "../src/lib/chunkReads";
 
 const KEY_B64 = randomBytes(32).toString("base64");
 const KEY = Buffer.from(KEY_B64, "base64");
-const PLACEMENT = "plc-phone-01";
+let PLACEMENT = "plc-phone-01";
 const SONG = new Uint8Array(readFileSync(path.resolve(import.meta.dirname, "../../../../packages/parrot-core/tests/fixtures/stream/tone.mp3")));
 const CUT = 8000;
 const oldKey = (idx: number) => buildMediaObjectKey(PLACEMENT, `tf-1/chunk-${String(idx).padStart(5, "0")}`);
@@ -175,6 +183,7 @@ const seed = () => {
   db.exec(`PRAGMA user_version = ${PARROT_LIBRARY_SCHEMA_VERSION}`);
   state.db = db;
   state.version = 7;
+  state.moveStoredNames = false;
   state.storage.clear();
   state.store.clear();
   state.downloads = [];
@@ -228,13 +237,14 @@ const opened = async () => {
 };
 
 /** Runs a pass with Date and timers faked: the grace (and the wait for readers) goes by without waiting for it. */
-const pass = async (signal: AbortSignal, onConverted?: (ids: string[]) => void) => {
+const pass = async (signal: AbortSignal, { split = true, onWifi = async () => true }: { split?: boolean; onWifi?: () => Promise<boolean> } = {}) => {
   const converted: string[][] = [];
   const running = autoConvertOriginals({
     signal,
+    split,
+    onWifi,
     converted: (ids) => {
       converted.push(ids);
-      onConverted?.(ids);
     },
   });
   let settled = false;
@@ -260,7 +270,8 @@ describe("the phone's split-originals conversion", () => {
     const pieces = state.uploads.filter((u) => u.options.objectNamespace === "media");
     expect(pieces.length).toBeGreaterThan(0);
     for (const { key, options } of pieces) {
-      expect(key.startsWith(`media/${PLACEMENT}/tf-1/split-`)).toBe(true);
+      expect(key.startsWith(`media/${PLACEMENT}/`)).toBe(true);
+      expect(key).not.toContain("tf-1");
       expect(options).toMatchObject({ placementId: PLACEMENT, counting: { role: "source" } });
     }
     console.info(T, "phase: published once through the queue, the plan run again on the 409's library");
@@ -268,7 +279,7 @@ describe("the phone's split-originals conversion", () => {
     expect(state.saves).toEqual(["1 op(s) converting a song stored whole: track_file.upsert"]);
     expect(state.version).toBe(9);
     console.info(T, "phase: the library names the new pieces and plays the same sound");
-    expect(chunkKeys().every((key) => key.includes("/tf-1/split-"))).toBe(true);
+    expect(chunkKeys().every((key) => pieces.some((piece) => piece.key === key))).toBe(true);
     expect(fileRow()).toMatchObject({ source_size_bytes: SONG.length });
     const played = playedBytes();
     expect(played.length).toBeGreaterThan(0);
@@ -279,7 +290,13 @@ describe("the phone's split-originals conversion", () => {
     expect([...state.store.keys()].filter((key) => key.includes("/chunk-"))).toEqual([]);
     expect(memory()).toEqual({ pending: {}, skipped: {} });
     console.info(T, "phase: a kept copy is checked against the file's new first piece, no longer stored whole");
-    expect((await fileLayouts()).get("tf-1")).toEqual({ firstObjectKey: chunkKeys()[0], whole: false });
+    expect((await fileLayouts()).get("tf-1")).toEqual({
+      firstObjectKey: chunkKeys()[0],
+      whole: false,
+      sizeBytes: fileRow().size_bytes,
+      sourceSizeBytes: SONG.length,
+      chunkCount: chunkKeys().length,
+    });
 
     console.info(T, "phase: a second pass finds nothing stored whole");
     const again = await pass(new AbortController().signal);
@@ -314,9 +331,11 @@ describe("the phone's split-originals conversion", () => {
     log("resumed pass", { report: second.report, uploads: state.uploads.map((u) => u.key), chunks: chunkKeys() });
     expect(second.report).toMatchObject({ converted: 1, failed: 0, stopped: false });
     expect(chunkKeys()[0], "the piece stored before the stop is the one published").toBe(firstKey);
-    expect(chunkKeys().every((key) => key.includes(`/split-${pending!.attempt}-`))).toBe(true);
+    const names = convertedNames(pending!.attempt);
+    expect(chunkKeys()).toEqual(chunkKeys().map((_, idx) => buildMediaObjectKey(PLACEMENT, names.piece(idx))));
     const tagsKey = fileRow().tags_object_key;
-    expect([...state.store.keys()].filter((key) => key.includes("/split-")).sort()).toEqual([...chunkKeys(), ...(tagsKey ? [tagsKey] : [])].sort());
+    const pieces = [...state.store.keys()].filter((key) => key.startsWith(`media/${PLACEMENT}/`));
+    expect(pieces.sort()).toEqual([...chunkKeys(), ...(tagsKey ? [tagsKey] : [])].sort());
     expect(playedBytes().length).toBeGreaterThan(0);
   });
 
@@ -360,13 +379,52 @@ describe("the phone's split-originals conversion", () => {
   });
 });
 
+// @req PRIV-SRV-07[parrot]
+describe("the phone's move off recognisable names", () => {
+  beforeEach(() => {
+    PLACEMENT = "parrot-0123456789abcdef0123456789abcdef";
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: Date.UTC(2026, 11, 31) });
+  });
+  afterEach(() => {
+    PLACEMENT = "plc-phone-01";
+    vi.useRealTimers();
+  });
+
+  it("on Wi-Fi with the switch on, the song is stored under neutral names, the same bytes, and the old pieces go", async () => {
+    await opened();
+    state.moveStoredNames = true;
+    const old = chunkKeys();
+    const { report } = await pass(new AbortController().signal, { split: false });
+    log("moved", { report, chunks: chunkKeys(), deleted: state.deleted });
+    expect(report).toMatchObject({ converted: 1, removed: 2, failed: 0 });
+    expect(chunkKeys()).toHaveLength(2);
+    for (const key of chunkKeys()) expect(isRecognisableStoredKey(key)).toBe(false);
+    expect(playedBytes().equals(Buffer.from(SONG))).toBe(true);
+    expect(state.deleted.sort()).toEqual(old);
+    expect((await fileLayouts()).get("tf-1")).toMatchObject({ whole: true, sizeBytes: SONG.length, chunkCount: 2 });
+  });
+
+  it.each([
+    ["on mobile data", true, async () => false],
+    ["with the switch off", false, async () => true],
+  ])("moves nothing %s", async (_why, on, onWifi) => {
+    await opened();
+    state.moveStoredNames = on;
+    const old = chunkKeys();
+    await pass(new AbortController().signal, { split: false, onWifi });
+    expect([state.downloads, state.uploads, state.deleted]).toEqual([[], [], []]);
+    expect(chunkKeys()).toEqual(old);
+  });
+});
+
 describe("the phone session runs it", () => {
   const source = (rel: string) => readFileSync(path.resolve(import.meta.dirname, "../src", rel), "utf8");
   const session = source("state/session.tsx");
 
-  it("once the library is loaded, only for a split-format library, and stops it at sign-out and when the key goes", () => {
+  it("once the library is loaded, only for a split-format library or a move, and stops it at sign-out and when the key goes", () => {
     console.info(T, "phase: session wiring");
-    expect(session).toMatch(/startCopyChanges\(\);[\s\S]{0,300}if \(meta\.splitOriginals === true\) startConvertOriginals\(\);/);
+    expect(session).toMatch(/startCopyChanges\(\);[\s\S]{0,400}if \(meta\.splitOriginals === true \|\| meta\.moveStoredNames === true\) startConvertOriginals\(meta\.splitOriginals === true\);/);
+    expect(session).toMatch(/onWifi: phoneOnWifiOrCable/);
     expect(session).toMatch(/stopCopyChanges\(\);\n\s+stopConvertOriginals\(\);/);
     // The shared session stops the app's work, then removes the library, at sign-out and when the key goes.
     expect(session).toMatch(/stopWork: async \(why\) => \{[\s\S]*?\n\s+stopConvertOriginals\(\);[\s\S]*?\n\s+removeLibrary,/);

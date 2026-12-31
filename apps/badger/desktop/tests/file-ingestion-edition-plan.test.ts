@@ -72,6 +72,43 @@ describe("planEditionSlot (INGS-EDIT-03 silent adds)", () => {
     expect(plan.groups[0]?.lead.candidateId).toBe("a");
     expect(plan.questions).toEqual([]);
   });
+
+  it("names a title's very first edition after its cut when a single named cut is dropped", () => {
+    const plan = planEditionSlot({
+      slotId: "s",
+      mediaTitle: "The Lord of the Rings: The Fellowship of the Ring",
+      files: [file("a", "1080p", 13_692, "The Lord of the Rings (2001) Extended 1080p.mkv")],
+      storedEditions: [],
+    });
+    expect(plan.groups).toHaveLength(1);
+    expect(plan.groups[0]?.target).toEqual({ kind: "new", name: "Extended", durationSeconds: 13_692, asked: false });
+    expect(plan.questions).toEqual([]);
+    const { hints } = editionFileHints(plan, ids);
+    expect(hints.get("a")).toEqual({ editionId: "uuid-a", newEdition: { name: "Extended", durationSeconds: 13_692 } });
+  });
+
+  it("splits closely timed cuts dropped together when containerTitle names one of them", () => {
+    const plan = planEditionSlot({
+      slotId: "s",
+      mediaTitle: "Blade Runner",
+      files: [
+        { candidateId: "th", fileName: "Blade Runner (1982) {id-78} 1080p.mp4", quality: "1080p", durationSeconds: 7_037 },
+        {
+          candidateId: "fc",
+          fileName: "Blade Runner (1982) {id-78} 720p.mkv",
+          containerTitle: "Site - Blade.Runner.1982.FINAL.CUT.720p",
+          quality: "720p",
+          durationSeconds: 7_057,
+        },
+      ],
+      storedEditions: [],
+    });
+    expect(plan.groups.map((group) => ({ key: group.key, target: group.target }))).toEqual([
+      { key: "th", target: { kind: "new", name: null, durationSeconds: 7_037, asked: false } },
+      { key: "fc", target: { kind: "new", name: "Final Cut", durationSeconds: 7_057, asked: false } },
+    ]);
+    expect(plan.questions).toEqual([]);
+  });
 });
 
 describe("planEditionSlot (INGS-EDIT-09 several files of one movie)", () => {

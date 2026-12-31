@@ -7,6 +7,8 @@ import type { BookFile } from "./filePieces";
 
 export const MIME: Record<AudioFormat, string> = { m4b: "audio/mp4", mp3: "audio/mpeg" };
 
+export const mimeOfPart = (name: string): string => (/\.mp3$/i.test(name) ? MIME.mp3 : MIME.m4b);
+
 export type RecordingFile = {
   mimeType: string;
   sizeBytes: number;
@@ -24,7 +26,7 @@ export const recordingFiles = ({ sizeBytes, chunks }: Pick<BookFile, "sizeBytes"
   return parts.map((part) => {
     const end = start + part.sizeBytes;
     const file: RecordingFile = {
-      mimeType: /\.mp3$/i.test(part.name) ? MIME.mp3 : MIME.m4b,
+      mimeType: mimeOfPart(part.name),
       sizeBytes: part.sizeBytes,
       startMs,
       chunks: [],

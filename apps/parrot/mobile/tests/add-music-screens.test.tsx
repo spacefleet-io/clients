@@ -69,7 +69,7 @@ vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: s
 vi.mock("../src/theme", () => ({ colors: {}, spacing: {} }));
 vi.mock("../src/screens/art", () => ({ ParrotArt: () => null }));
 vi.mock("../src/screens/artist/pieces", () => ({ PhotoCredit: () => null }));
-vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", usePageTop: () => 0 }));
+vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", usePageTop: () => 0, usePageBottom: () => 0 }));
 vi.mock("../src/screens/ui", () => ({ Body: "Text", ErrorText: "Text", Title: "Text" }));
 vi.mock("../src/state/addMusic", () => ({ useAddMusic: () => fake.account, useAddMusicFlow: () => fake.flow, useAddMusicUploads: () => ({ batches: fake.batches }) }));
 vi.mock("../src/state/session", () => ({ useSession: () => ({ library: { status: "ready", version: 1 }, session: null }) }));
@@ -128,7 +128,7 @@ const openReview = async (limitBytes: number | null = null) => {
   fake.flow = { step: "review", review: { scan: SCAN, calls, searchImportAlbums: vi.fn(), addPicture: vi.fn() } } as unknown as AddMusicFlowState;
   await page();
 };
-const batch = (over: Partial<AddMusicBatch>): AddMusicBatch => ({ id: "b1", createdAt: 1, total: 3, done: 1, bytes: 300, sentBytes: 100, hold: null, ended: false, setAside: [], ...over }) as AddMusicBatch;
+const batch = (over: Partial<AddMusicBatch>): AddMusicBatch => ({ id: "b1", createdAt: 1, total: 3, done: 1, alreadyThere: 0, bytes: 300, sentBytes: 100, hold: null, ended: false, setAside: [], ...over }) as AddMusicBatch;
 
 beforeEach(() => {
   vi.useFakeTimers();

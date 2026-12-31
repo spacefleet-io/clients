@@ -11,6 +11,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQuitGuard, createSaveChain, flushPendingWrites, QUIT_SAVE_TIMEOUT_MS, type SaveChain } from "@space/desktop-shell/save-chain";
 
@@ -254,6 +255,45 @@ describe("PAR-PL-05: a quit waits for the edits still being saved", () => {
   });
 });
 
+/**
+ * The lines of `source` that call `callee`, by whether the call runs in the library save queue: inside a function
+ * given to `librarySaves.run`, or inside a named one whose every use is itself in the queue.
+ */
+const queueOfCalls = (source: string, callee: string): { queued: number[]; outside: number[] } => {
+  const file = ts.createSourceFile("index.ts", source, ts.ScriptTarget.Latest, true);
+  const isRun = (node: ts.Node) =>
+    ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.getText(file) === "librarySaves.run";
+  const usesOf = (name: string, scope: ts.Node): ts.Identifier[] => {
+    const uses: ts.Identifier[] = [];
+    const visit = (node: ts.Node) => {
+      if (ts.isIdentifier(node) && node.text === name) {
+        const { parent } = node;
+        const onlyNamed = (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isVariableDeclaration(parent)) && parent.name === node;
+        if (!onlyNamed && !ts.isImportSpecifier(parent)) uses.push(node);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(scope);
+    return uses;
+  };
+  const inQueue = (node: ts.Node, seen: ReadonlySet<ts.Node> = new Set()): boolean => {
+    for (let at = node; at.parent; at = at.parent) {
+      const { parent } = at;
+      if (isRun(parent) && (parent as ts.CallExpression).arguments[0] === at) return true;
+      if (ts.isArrowFunction(at) && ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) {
+        if (seen.has(at)) return false;
+        const uses = usesOf(parent.name.text, parent.parent.parent.parent);
+        const next = new Set([...seen, at]);
+        return uses.length > 0 && uses.every((use) => inQueue(use, next));
+      }
+    }
+    return false;
+  };
+  const calls = usesOf(callee, file).filter((use) => ts.isCallExpression(use.parent) && use.parent.expression === use);
+  const lines = (queued: boolean) => calls.filter((call) => inQueue(call) === queued).map((call) => file.getLineAndCharacterOfPosition(call.getStart(file)).line + 1);
+  return { queued: lines(true), outside: lines(false) };
+};
+
 describe("PAR-PL-05: Parrot main puts every queued write behind the quit guard (source read: the module runs Electron at import)", () => {
   const read = (rel: string) => {
     const source = readFileSync(resolve(import.meta.dirname, "../src/main", rel), "utf8");
@@ -263,19 +303,21 @@ describe("PAR-PL-05: Parrot main puts every queued write behind the quit guard (
 
   it("every library save goes through the one chain the guard waits for, and before-quit is the guard", () => {
     const source = read("index.ts");
-    const runs = source.match(/librarySaves\.run\(/g) ?? [];
     const rawChains = source.match(/\.then\(run, run\)/g) ?? [];
-    console.info(`${TAG} index.ts: ${runs.length} librarySaves.run, ${rawChains.length} raw .then(run, run)`);
+    // Checked call by call, not by how many saves there are: a new save in the queue is fine, one outside it is not.
+    const publishes = queueOfCalls(source, "publishLibraryChange");
+    const cleanUps = queueOfCalls(source, "deleteParrotLeftovers");
+    console.info(`${TAG} index.ts: ${rawChains.length} raw .then(run, run), publishes ${JSON.stringify(publishes)}, clean-ups ${JSON.stringify(cleanUps)}`);
     expect(rawChains).toEqual([]);
-    // 24: the import's publishes (PAR-UP-03), the edits, the lookups' saves, the retry of unidentified songs, the lyrics, artist-photo and album-cover passes (PAR-META-20),
-    // the user's own lyrics (PAR-LYR-08), the lyrics files an import placed on library songs (PAR-LYR-09), the tempos the BPM pass
-    // measured and the tempo detector version it records once they are all kept (PAR-FIELD-02), and the genres the background pass
-    // fills on albums without one (PAR-GENRE-01), and the moves of a profile's own rows when a profile is deleted or becomes the main one
-    // (ACCT-SQUAD-02), the window's last session and the re-read of a library another device published since (PAR-HOME-02), the
-    // album song-list refresh's load and publish (PAR-LIB-12), and the publish of the songs stored whole that were stored again
-    // in parts (PAR-FMT-01), the light copies made for songs without one (PAR-FMT-02), and the daily clean-up of old leftovers, which must not run while a save is under way (STOR-PLACE-06).
-    // The pass that wrote lyrics into the stored file is gone (PAR-LYR-07 retired, PAR-FMT-01).
-    expect(runs.length).toBe(24);
+    expect(publishes.queued.length).toBeGreaterThan(0);
+    expect(publishes.outside).toEqual([]);
+    // The import publishes through its own writer, which takes its turn in the same queue (PAR-UP-03).
+    expect(source).toContain("saveTurn: (save) => librarySaves.run(save),");
+    // Neither the clean-up of leftovers (STOR-PLACE-06) nor the check a move of stored songs makes before it deletes
+    // (PRIV-SRV-07) may run while a save is under way.
+    expect(cleanUps.queued.length).toBeGreaterThan(0);
+    expect(cleanUps.outside).toEqual([]);
+    expect(source).toMatch(/current: \(\{ token \}\) =>\s*librarySaves\.run\(/);
     expect(source).toContain('{ name: "library", chain: librarySaves }');
     expect(source).toContain('app.on("before-quit", (event) => quitGuard.beforeQuit(event));');
     expect(source).toContain('mainWindow.on("query-session-end", (event) => quitGuard.sessionEnding(event, "Windows session end"));');

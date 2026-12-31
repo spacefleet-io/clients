@@ -229,6 +229,22 @@ const decimalFormatter = (locale: string, digits: number): Intl.NumberFormat => 
 export const localizedDecimal = (value: number, locale: string, digits = 1): string =>
   decimalFormatter(locale, digits).format(Number.isFinite(value) ? value : 0);
 
+const countFormatters = new Map<string, Intl.NumberFormat>();
+
+/** A whole number with its thousands apart, the way `locale` writes it ("1,385" in English, "1.385" in German). */
+export const formatCount = (n: number, locale: string): string => {
+  let formatter = countFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+    countFormatters.set(locale, formatter);
+  }
+  return formatter.format(n);
+};
+
+/** `formatCount` for each number inside a text ("12 of 1385 books"). */
+export const groupDigits = (text: string, locale: string): string =>
+  text.replace(/\d{4,}/g, (digits) => formatCount(Number(digits), locale));
+
 export type RelativeTimeUnit = "just_now" | "seconds" | "minutes" | "hours" | "days";
 
 export type RelativeTimeBucket = {

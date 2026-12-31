@@ -176,6 +176,7 @@
       "intro": "Intro überspringen",
       "credits": "Abspann überspringen",
       "nextEpisode": "Nächste Folge",
+      "recap": "Rückblick überspringen",
       "withCountdown": "{{label}} {{seconds}}s"
     },
     "nextCard": {

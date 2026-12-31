@@ -19,6 +19,12 @@ type SpaceUploadNative = {
   readSealed: (handle: string, offset: number, length: number) => Promise<string>;
   freeSealed: (handle: string) => void;
   buildUploadFrame: (handle: string, offset: number, length: number, uploadId: string, seq: number) => Promise<{ blobId: string; size: number }>;
+  deflateRaw: (base64: string, last: boolean) => Promise<string>;
+  /** iPhone and iPad only. */
+  inflateRaw: (base64: string) => Promise<string>;
+  /** Android only: keeps a stream to open and answers its handle; `inflateNext` answers null after the last part. */
+  inflateStart: (base64: string) => Promise<string>;
+  inflateNext: (handle: string) => Promise<string | null>;
   listRecords: () => Promise<string[]>;
   writeRecord: (key: string, value: string) => Promise<null>;
   removeRecord: (key: string) => Promise<null>;
@@ -33,7 +39,7 @@ export const native = (): SpaceUploadNative => {
   return found;
 };
 
-const bytesOf = (base64: string): Uint8Array => {
+export const bytesOf = (base64: string): Uint8Array => {
   const buffer = Buffer.from(base64, "base64");
   return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
 };

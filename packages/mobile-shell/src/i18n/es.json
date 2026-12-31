@@ -176,6 +176,7 @@
       "intro": "Saltar intro",
       "credits": "Saltar créditos",
       "nextEpisode": "Siguiente episodio",
+      "recap": "Saltar resumen",
       "withCountdown": "{{label}} {{seconds}}s"
     },
     "nextCard": {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isNetworkFailure } from "../src/signInError";
 import { createUserStorageTunnelClient } from "../src/storageTunnel";
 
 /**
@@ -84,6 +85,60 @@ describe("session open on a copy that went away @req STOR-GATEWAY-01", () => {
     const backend = install([GW_A], () => new Response("Service Unavailable", { status: 503 }));
     await expect(newClient().createSession("token-1", "speed-test/a.bin")).rejects.toMatchObject({ status: 503 });
     expect(backend.opens).toHaveLength(4);
+  });
+
+  it("does the same after React Native's failed connection", async () => {
+    const backend = install([GW_A, GW_B], (gw) => (gw === GW_A ? new TypeError("Network request failed") : ok()));
+    await newClient().createSession("token-1", "speed-test/a.bin");
+    expect(backend.opens).toEqual([GW_A, GW_B]);
+  });
+
+  /**
+   * @bugfix @regression-proof
+   * @why PARROT-MOBILE-9 (2026-12-31): a TV whose connection to the silo took longer than the phones' 3 s bound on a
+   *   session open failed its whole library open at the first try, with no second one.
+   */
+  describe("a session open the client gave up on at its own bound (phones and TVs)", () => {
+    const newWaterfallClient = () =>
+      createUserStorageTunnelClient({
+        getApiBaseUrl: () => API,
+        getProfileId: () => PROFILE_ID,
+        fetchImpl: fetchMock as unknown as typeof fetch,
+        preferWebSocket: false,
+        tunnelMode: "waterfall",
+        waterfallTimeoutMs: 20,
+        sessionOpenRetryDelaysMs: [1, 1, 1],
+      });
+
+    /** The first `silent` session opens never answer: only the client's abort ends them, as a slow connection does. */
+    const installSlowGateway = (silent: number) => {
+      let opens = 0;
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === `${API}/storage/placement`) return Response.json(policyFor(GW_A));
+        opens += 1;
+        if (opens > silent) return ok();
+        const { promise, reject } = Promise.withResolvers<Response>();
+        init?.signal?.addEventListener("abort", () => reject(Object.assign(new Error("Aborted"), { name: "AbortError" })));
+        return promise;
+      });
+      return { opens: () => opens };
+    };
+
+    it("tries again and opens the session", async () => {
+      const gateway = installSlowGateway(2);
+      const session = await newWaterfallClient().createSession("token-1", "speed-test/a.bin");
+      expect(session.sessionId).toBe("silo1-b.s1");
+      expect(gateway.opens()).toBe(3);
+    });
+
+    it("gives up after a few attempts with an error that reads as the network's", async () => {
+      const gateway = installSlowGateway(Infinity);
+      const error = await newWaterfallClient()
+        .createSession("token-1", "speed-test/a.bin")
+        .catch((err: unknown) => err);
+      expect(gateway.opens()).toBe(4);
+      expect(isNetworkFailure(error)).toBe(true);
+    });
   });
 
   it("never retries a permanent refusal", async () => {

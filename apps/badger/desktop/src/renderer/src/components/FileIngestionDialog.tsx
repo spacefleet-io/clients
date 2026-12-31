@@ -170,6 +170,7 @@ type Candidate = {
     subtitles: { count: number; languages: string[] };
     chapters: { count: number };
     durationSeconds: number | null;
+    title?: string | null;
     audioTracks: Array<{ index: number; language: string; label: string; codec: string | null; channels: number | null }>;
     subtitleTracks: Array<{ index: number; language: string; label: string; codec: string | null }>;
   } | null;
@@ -644,7 +645,7 @@ export default function FileIngestionDialog({
                 seasonNumber: target.season,
                 episodeNumber: target.episode,
                 status: "hit",
-                markerTypes: [...new Set(markers.map((m) => m.type))].sort() as Array<"intro" | "credits">,
+                markerTypes: [...new Set(markers.map((m) => m.type))].sort(),
               });
             } else {
               newCoverage.push({
@@ -1277,6 +1278,7 @@ export default function FileIngestionDialog({
         const files = slot.videoVariants.map((entry) => ({
           candidateId: entry.candidate.id,
           fileName: entry.candidate.name,
+          containerTitle: entry.candidate.probe?.title ?? null,
           quality: entry.quality,
           durationSeconds: entry.candidate.probe?.durationSeconds ?? null,
         }));
@@ -1284,6 +1286,7 @@ export default function FileIngestionDialog({
         const plan = planEditionSlot(
           {
             slotId: slot.id,
+            mediaTitle: match.title,
             files,
             storedEditions: storedEditions.map((edition) => ({
               id: edition.id,

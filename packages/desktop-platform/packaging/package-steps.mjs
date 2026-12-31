@@ -21,6 +21,7 @@ import {
   removeAppCopy,
   resolveMacSigning,
 } from "@space/desktop-platform-macos/packaging/mac-signing-lib";
+import { checkAppImageLicences } from "@space/desktop-platform-linux/packaging/appimage-licences";
 import { PACKAGING_UMASK } from "@space/desktop-platform-linux/packaging/file-modes";
 import { LINUX_PACKAGE_XZ_ENV, LINUX_TOOL_PACKAGES, missingLinuxPackageTools } from "@space/desktop-platform-linux/packaging/linux-packages";
 import {
@@ -245,6 +246,10 @@ export function createPackageRun({ appDir, target, testBuild, runEnv = {} }) {
             [MAC_NOTARY_ISSUER_ENV]: macKeychain ? macSigning.notaryIssuerId : "",
           },
         });
+        for (const name of distFiles(target.artifactPatterns, (file) => file.endsWith(".AppImage"))) {
+          checkAppImageLicences(join(distDir, name));
+          console.log(`${tag} ${name}: every library it packs has its licence and source (REL-LIC-06)`);
+        }
       }),
 
     /** Only the supported UI locales are in the unpacked package (Electron's locale paks). */

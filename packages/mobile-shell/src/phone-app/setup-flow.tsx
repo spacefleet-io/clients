@@ -51,10 +51,10 @@ export const PhoneAppSetupFlow = ({
     }),
     [KeyStep, ProfileStep]
   );
-  // The window pads only the bottom inset and the shared step leaves the top to its parent: below the status bar here
-  // (iPhone: the step bar was under the clock), over the sky that stays drawn behind it.
+  // The shared step leaves both ends to its parent: below the status bar (iPhone: the step bar was under the clock) and
+  // above the home bar here, over the sky that stays drawn behind it to the screen's edges.
   return (
-    <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1 }} edges={["top", "bottom"]}>
       <PhoneSetupFlow
         progress={progress}
         save={save}

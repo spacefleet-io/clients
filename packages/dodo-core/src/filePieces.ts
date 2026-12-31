@@ -27,6 +27,9 @@ const PATIENT_WAIT_MS = 5_000;
  * 1 MB side by side on a slow link.
  */
 const PIECE_LIMIT_MS = 120_000;
+/** What a page learns from one part makes it ask for the next: the rest of the file waits this long after the last one. */
+const PAGE_FIRST_MS = 300;
+const LOOK_AGAIN_MS = 100;
 
 export const goOn = (wanted: Wanted) => {
   if (wanted.stopped) throw wanted.stopped;
@@ -66,6 +69,15 @@ export const openFilePieces = ({ file, wanted, keeping, mayDownload, download, u
   const onTheirWay = new Map<string, Promise<Piece>>();
   /** The one read last is at the end. */
   const inMemory = new Map<string, Uint8Array>();
+  /** Each counts until a moment after its answer. */
+  let partsAsked = 0;
+
+  const pageIsServed = async () => {
+    while (!wanted.stopped && partsAsked > 0) {
+      await new Promise<void>((resolve) => { setTimeout(resolve, LOOK_AGAIN_MS); });
+    }
+    goOn(wanted);
+  };
 
   /** Null when it is missing or damaged, so it is fetched again. */
   const readKept = async (objectKey: string) => {
@@ -97,12 +109,14 @@ export const openFilePieces = ({ file, wanted, keeping, mayDownload, download, u
     return { plain, written: keeping.write(objectKey, sealed) };
   };
 
-  /** Asked for twice at the same time, a piece is loaded once. */
+  /** Asked for twice before it is kept here, a piece is loaded once: until then it can be read from nowhere else. */
   const piece = (objectKey: string) => {
     const known = onTheirWay.get(objectKey);
     if (known) return known;
-    const loading = load(objectKey).finally(() => onTheirWay.delete(objectKey));
+    const loading = load(objectKey);
     onTheirWay.set(objectKey, loading);
+    const forget = () => void onTheirWay.delete(objectKey);
+    loading.then(({ written }) => written).then(forget, forget);
     return loading;
   };
 
@@ -120,13 +134,18 @@ export const openFilePieces = ({ file, wanted, keeping, mayDownload, download, u
       const start = Math.max(0, Math.min(offset, file.sizeBytes));
       const end = Math.max(start, Math.min(start + length, file.sizeBytes));
       const part = new Uint8Array(end - start);
-      await Promise.all(
-        chunks.map(async ({ objectKey, plainOffset }, index) => {
-          if (plainOffset >= end || (chunks[index + 1]?.plainOffset ?? file.sizeBytes) <= start) return;
-          const plain = await plainOf(objectKey);
-          part.set(plain.subarray(Math.max(0, start - plainOffset), end - plainOffset), Math.max(0, plainOffset - start));
-        }),
-      );
+      partsAsked += 1;
+      try {
+        await Promise.all(
+          chunks.map(async ({ objectKey, plainOffset }, index) => {
+            if (plainOffset >= end || (chunks[index + 1]?.plainOffset ?? file.sizeBytes) <= start) return;
+            const plain = await plainOf(objectKey);
+            part.set(plain.subarray(Math.max(0, start - plainOffset), end - plainOffset), Math.max(0, plainOffset - start));
+          }),
+        );
+      } finally {
+        setTimeout(() => { partsAsked -= 1; }, PAGE_FIRST_MS);
+      }
       goOn(wanted);
       return part;
     },
@@ -136,6 +155,7 @@ export const openFilePieces = ({ file, wanted, keeping, mayDownload, download, u
       const fetchPieces = async () => {
         for (const { objectKey } of waiting) {
           try {
+            await pageIsServed();
             const { written } = await retry(() => piece(objectKey), {
               attempts: patient ? Infinity : 1,
               backoffMs: () => PATIENT_WAIT_MS,

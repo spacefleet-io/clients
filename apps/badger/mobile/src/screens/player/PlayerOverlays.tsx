@@ -158,15 +158,21 @@ export const ResumePrompt = ({
   );
 };
 
+const PILL_TEST_ID: Record<PillAction["kind"], string> = {
+  skip_intro: "player-skip-intro",
+  skip_credits: "player-skip-credits",
+  skip_recap: "player-skip-recap",
+  next_episode: "player-next-episode-pill",
+};
+
 /**
- * Skip intro / Skip credits / Next episode pill, with the auto-skip countdown when running. On TV it is a focus-ringed
+ * Skip intro / credits / recap / Next episode pill, with the auto-skip countdown when running. On TV it is a focus-ringed
  * button that already holds the remote's focus when it appears (UX-TV-01), so one OK skips; Back dismisses it.
  */
 export const SkipPill = ({ action, onPress }: { action: PillAction; onPress: () => void }) => {
   const { t } = useTranslation();
   const styles = useOverlayStyles();
-  const testID =
-    action.kind === "skip_intro" ? "player-skip-intro" : action.kind === "skip_credits" ? "player-skip-credits" : "player-next-episode-pill";
+  const testID = PILL_TEST_ID[action.kind];
   const showCountdown = action.autoSkip && action.countdown !== null;
   const label = t(action.labelKey);
   const text = (

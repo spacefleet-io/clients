@@ -1405,6 +1405,7 @@
     "skipUi": {
       "skipIntro": "Intro overslaan",
       "skipCredits": "Aftiteling overslaan",
+      "skipRecap": "Samenvatting overslaan",
       "nextEpisode": "Volgende aflevering",
       "nextEpisodeIn": "Volgende aflevering start over",
       "openingNextEpisode": "Volgende aflevering wordt geopend",

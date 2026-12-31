@@ -126,10 +126,36 @@ const VERSION_8 = [
   `ALTER TABLE book_files ADD COLUMN chapters TEXT`,
 ];
 
+const VERSION_9 = [
+  // The type the user chose for a book (DODO-FMT-02); null while Dodo's own stands.
+  `ALTER TABLE books ADD COLUMN picked_kind TEXT`,
+  // How each profile reads a series, or a comic without one (DODO-READ-03). Null: not chosen.
+  `CREATE TABLE comic_views (
+  profile_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  direction TEXT,
+  layout TEXT,
+  PRIMARY KEY (profile_id, owner_id, kind)
+)`,
+];
+
 /** `DODO_LIBRARY_MIGRATIONS[n - 1]` takes a file from version n-1 to n. */
-const DODO_LIBRARY_MIGRATIONS: readonly (readonly string[])[] = [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6, VERSION_7, VERSION_8];
+const DODO_LIBRARY_MIGRATIONS: readonly (readonly string[])[] = [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, VERSION_6, VERSION_7, VERSION_8, VERSION_9];
 
 export const DODO_LIBRARY_SCHEMA_VERSION = DODO_LIBRARY_MIGRATIONS.length;
+
+/**
+ * Tables an older app can do without. They come with no new version, which would keep that app out of the library, so they
+ * are made whatever the file's version is.
+ */
+const IGNORABLE_TABLES: readonly string[] = [
+  // Where the pages of a RAR comic are in its file (DODO-READ-14): a JSON `ComicPageList`.
+  `CREATE TABLE IF NOT EXISTS comic_pages (
+  book_file_id TEXT PRIMARY KEY NOT NULL,
+  pages TEXT NOT NULL
+)`,
+];
 
 export class DodoLibraryTooNewError extends Error {
   constructor(readonly fileVersion: number) {
@@ -138,12 +164,16 @@ export class DodoLibraryTooNewError extends Error {
   }
 }
 
+/** A newer Dodo wrote this library, in a schema or a stored form this build does not know: only an update opens it. */
+export const isDodoLibraryTooNew = (error: unknown): boolean =>
+  error instanceof Error && (error.name === "DodoLibraryTooNewError" || error.name === "LibraryFormatTooNewError");
+
 /**
- * The statements that bring a file at `fileVersion` (its `PRAGMA user_version`) to this build's schema, ending with the
- * `user_version` bump. Run them in one transaction. Empty when the file is up to date.
+ * The statements that bring a file at `fileVersion` (its `PRAGMA user_version`) to this build's schema, with the
+ * `user_version` bump. Run them in one transaction. For a file that is up to date they change nothing.
  */
 export const dodoLibraryMigrationStatements = (fileVersion: number): string[] => {
   if (fileVersion > DODO_LIBRARY_SCHEMA_VERSION) throw new DodoLibraryTooNewError(fileVersion);
-  if (fileVersion === DODO_LIBRARY_SCHEMA_VERSION) return [];
-  return [...DODO_LIBRARY_MIGRATIONS.slice(fileVersion).flat(), `PRAGMA user_version = ${DODO_LIBRARY_SCHEMA_VERSION}`];
+  if (fileVersion === DODO_LIBRARY_SCHEMA_VERSION) return [...IGNORABLE_TABLES];
+  return [...DODO_LIBRARY_MIGRATIONS.slice(fileVersion).flat(), `PRAGMA user_version = ${DODO_LIBRARY_SCHEMA_VERSION}`, ...IGNORABLE_TABLES];
 };

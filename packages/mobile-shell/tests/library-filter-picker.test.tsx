@@ -50,6 +50,7 @@ const mount = (options: MobileLibraryChoice[], selected: string[] = []) => {
   picked = selected;
   const render = () => (
     <MobileLibraryFilterPicker
+      language="en-US"
       options={options}
       selected={picked}
       onChange={(next) => {
@@ -93,6 +94,11 @@ describe(`${SUITE} UX-LIST-01: library-driven filter lists stay short in the pho
     act(() => more.props.onPress());
     expect(chips()).toHaveLength(40);
     expect(chips()).not.toContain("+25 more");
+  });
+
+  it(`${SUITE} the "+N more" chip writes its number the way the language groups thousands (#9132)`, () => {
+    mount(actors(MOBILE_FILTER_CHIP_LIMIT + 1199));
+    expect(chips()[MOBILE_FILTER_CHIP_LIMIT]).toBe("+1,199 more");
   });
 
   it(`${SUITE} the search narrows the chips and the picks stay on top`, () => {

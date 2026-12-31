@@ -46,7 +46,9 @@ const harness = (over: Partial<OriginalConversionDeps> = {}) => {
   let finish: (() => void) | null = null;
   const conversion = createOriginalConversion({
     session: () => ({ token: "tok", key: KEY }),
-    splitOriginals: async () => true,
+    meta: async () => ({ splitOriginals: true }),
+    current: async () => true,
+    freeBytes: async () => null,
     query: () => () => [],
     download: async () => new Uint8Array(),
     upload: async (token, rawKey, _sealed, options) => {
@@ -77,13 +79,13 @@ const harness = (over: Partial<OriginalConversionDeps> = {}) => {
 };
 
 describe("Parrot desktop: the split-originals conversion wiring", () => {
-  it("does not run while the library meta has splitOriginals off", async () => {
-    console.info(T, "phase: splitOriginals false");
-    const h = harness({ splitOriginals: async () => false });
+  it("does not run while the library meta has splitOriginals and moveStoredNames off", async () => {
+    console.info(T, "phase: both false");
+    const h = harness({ meta: async () => ({ splitOriginals: false, moveStoredNames: false }) });
     h.conversion.start();
     await h.line("[parrot-convert] skipped");
     expect(h.runs).toHaveLength(0);
-    expect(h.lines).toContain("[parrot-convert] skipped: splitOriginals off");
+    expect(h.lines).toContain("[parrot-convert] skipped: splitOriginals and moveStoredNames off");
     console.info(T, "phase: no library loaded");
     const none = harness({ session: () => null });
     none.conversion.start();
@@ -114,6 +116,37 @@ describe("Parrot desktop: the split-originals conversion wiring", () => {
     h.end();
     await h.line("[parrot-convert] pass ended");
     expect(h.lines.some((line) => line.startsWith("[parrot-convert] pass ended"))).toBe(true);
+  });
+
+  // @req PRIV-SRV-07[parrot]
+  it("with only the move on, runs without cutting, and stops moving once the server says off or the key changed", async () => {
+    let moveStoredNames = true;
+    let at = 0;
+    let key = KEY;
+    const h = harness({
+      session: () => ({ token: "tok", key }),
+      meta: async () => ({ splitOriginals: false, moveStoredNames }),
+      current: async () => false,
+      freeBytes: async () => 123,
+      now: () => at,
+    });
+    h.conversion.start();
+    await h.line("TEST engine running");
+    const args = h.runs[0]!;
+    expect(args.split).toBe(false);
+    expect(await args.moveNames!()).toBe(true);
+    expect(await args.current!()).toBe(false);
+    expect(await args.freeBytes!()).toBe(123);
+    console.info(T, "phase: turned off on the server, seen within a minute");
+    moveStoredNames = false;
+    at += 60_000;
+    expect(await args.moveNames!()).toBe(false);
+    console.info(T, "phase: on again, but the library key was replaced");
+    moveStoredNames = true;
+    at += 60_000;
+    expect(await args.moveNames!()).toBe(true);
+    key = randomBytes(32).toString("base64");
+    expect(await args.moveNames!()).toBe(false);
   });
 
   it("rejects a publish that did not go through, and passes the plan's rebase along", async () => {

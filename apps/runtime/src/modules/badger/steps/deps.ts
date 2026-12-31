@@ -456,7 +456,7 @@ export interface BadgerStepDeps {
   ): Promise<void> | void;
   /**
    * Persist the full-show skip-marker cache to `media_skip_analysis` with
-   * `kind = "external-skip-markers-show-v1"`. Idempotent overwrite — same
+   * `kind = "external-skip-markers-show-v3"`. Idempotent overwrite — same
    * payload across multiple files of the same show just refreshes the
    * timestamp. Optional, paired with `mergeSkipMarkers`.
    */

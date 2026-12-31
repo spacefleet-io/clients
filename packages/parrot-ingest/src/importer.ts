@@ -23,6 +23,7 @@ import {
   type ParrotPhotoCredit,
   type TrackFileChunkRow,
 } from "@space/parrot-library-db-definition";
+import { createConnectionHold, pause, type ConnectionHold } from "@space/library-import/connection";
 import { makeCoverCopies, uploadCover } from "@space/library-import/covers";
 import type { CoverCopies, CoverCrop, CoverImage } from "@space/shared/coverPicture";
 import { createChunkSlots, type ChunkSlots, type PlaybackGate } from "@space/library-import/chunkSlots";
@@ -30,7 +31,7 @@ import { createImportCount, type ImportOutcome, type ImportProgress, type Import
 import { createLibraryWriter } from "@space/library-import/libraryWriter";
 import { cutIntoPieces, uploadSealedFile, type SealedUploadTransport } from "@space/library-import/sealedFileUpload";
 import { sha256Hex } from "./hash";
-import { parrotChunkKey, parrotTagsKey, parrotTrackIds } from "./ids";
+import { parrotTrackIds } from "./ids";
 import { applyParrotOps, getParrotAlbumRow, getParrotFile, type ParrotLibraryDb } from "./library";
 import {
   hasParrotLightCopy,
@@ -40,7 +41,7 @@ import {
   type ParrotLightCopyMaker,
 } from "./lightCopy";
 import { fetchParrotLibraryState, PARROT_APP_ID, publishParrotEdits, type ParrotSnapshotTransport } from "./publish";
-import { contentPlacementId } from "@space/shared/contentId";
+import { storedFileNames } from "@space/shared/storedNames";
 import { parrotSplitPieces, splitParrotOriginal } from "@space/parrot-core";
 
 export { PARROT_APP_ID };
@@ -141,27 +142,12 @@ export type ParrotImportOptions = {
   lookupWaitMs?: number;
   /** Pause between the starts of two lyrics lookups (the lyrics pass's own gap by default). */
   lyricsGapMs?: number;
+  /** The wait between two tries while the connection is lost; tests skip it. */
+  retryWait?: (ms: number, signal?: AbortSignal) => Promise<void>;
 };
 
 /** agent reading (2026-11-15): a lookup slower than this does not hold a song back from the library. */
 export const PARROT_IMPORT_LOOKUP_WAIT_MS = 15_000;
-
-/** Resolves after `ms`, or at once on abort. */
-const pause = (ms: number, signal?: AbortSignal): Promise<void> => {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  if (ms <= 0 || signal?.aborted) {
-    resolve();
-    return promise;
-  }
-  const done = () => {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", done);
-    resolve();
-  };
-  const timer = setTimeout(done, ms);
-  signal?.addEventListener("abort", done, { once: true });
-  return promise;
-};
 
 const TIMED_OUT = Symbol("timed out");
 /** The promise's value, or TIMED_OUT once `ms` passed (or on abort); a rejection rejects. */
@@ -183,9 +169,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  */
 export type ParrotFileUpload = {
   token: string;
-  userId: string;
   libraryKey: Buffer;
-  fileId: string;
   fileHash: string;
   bytes: Uint8Array;
   pieces?: Uint8Array[];
@@ -197,16 +181,20 @@ export type ParrotFileUpload = {
   signal?: AbortSignal;
   /** PAR-UP-15: the import's chunk slots; each chunk holds one while it uploads. */
   slots?: ChunkSlots;
+  /** The import's wait for a lost connection (INGS-RESUME-01). */
+  hold?: ConnectionHold;
 };
 
-export const uploadParrotFile = ({ userId, fileId, fileHash, bytes, pieces, ...input }: ParrotFileUpload): Promise<TrackFileChunkRow[]> =>
-  uploadSealedFile({
+export const uploadParrotFile = ({ fileHash, bytes, pieces, ...input }: ParrotFileUpload): Promise<TrackFileChunkRow[]> => {
+  const names = storedFileNames({ libraryKey: input.libraryKey, appId: PARROT_APP_ID, fileHash });
+  return uploadSealedFile({
     ...input,
     appId: PARROT_APP_ID,
-    placementId: contentPlacementId(PARROT_APP_ID, userId, fileHash),
+    placementId: names.placementId,
     pieces: pieces ?? cutIntoPieces(bytes, TRACK_FILE_CHUNK_SIZE_BYTES),
-    chunkKey: (idx) => parrotChunkKey(fileId, idx),
+    chunkKey: (idx) => names.piece(pieces ? "split" : "whole", idx),
   });
+};
 
 /**
  * PAR-FMT-01: stores a song's file as the user picked it, cut by `splitParrotOriginal`: its header (no picture, no
@@ -215,7 +203,7 @@ export const uploadParrotFile = ({ userId, fileId, fileHash, bytes, pieces, ...i
  * cut, the file is stored whole, as it was (a file it cannot cut logs the reason).
  */
 export const uploadParrotOriginal = async (
-  input: Omit<ParrotFileUpload, "pieces" | "declaredBytes"> & { container: string; split: boolean; log?: (message: string) => void }
+  input: Omit<ParrotFileUpload, "pieces" | "declaredBytes"> & { fileId: string; container: string; split: boolean; log?: (message: string) => void }
 ): Promise<ParrotStoredOriginal> => {
   if (!input.split) return { chunks: await uploadParrotFile(input), sizeBytes: input.bytes.length, split: null };
   const split = splitParrotOriginal(input.bytes, input.container);
@@ -230,20 +218,24 @@ export const uploadParrotOriginal = async (
   let tagsObjectKey: string | null = null;
   if (tags) {
     const declaredBytes = shares.at(-1)!;
+    const names = storedFileNames({ libraryKey: input.libraryKey, appId: PARROT_APP_ID, fileHash: input.fileHash });
     const release = await input.slots?.take(input.signal);
-    tagsObjectKey = await input.upload(
-      input.token,
-      parrotTagsKey(input.fileId),
-      new Uint8Array(sealMediaObjectWithPadding(tags, input.libraryKey)),
-      {
-        objectNamespace: "media",
-        contentType: "application/octet-stream",
-        counting: { role: "source", declaredBytes },
-        placementId: contentPlacementId(PARROT_APP_ID, input.userId, input.fileHash),
-        clientType: input.clientType,
-      },
-      PARROT_APP_ID
-    ).finally(() => release?.());
+    const sealed = new Uint8Array(sealMediaObjectWithPadding(tags, input.libraryKey));
+    const send = () =>
+      input.upload(
+        input.token,
+        names.tags,
+        sealed,
+        {
+          objectNamespace: "media",
+          contentType: "application/octet-stream",
+          counting: { role: "source", declaredBytes },
+          placementId: names.placementId,
+          clientType: input.clientType,
+        },
+        PARROT_APP_ID
+      );
+    tagsObjectKey = await (input.hold ? input.hold.run(send, input.signal) : send()).finally(() => release?.());
     input.onChunk?.(declaredBytes);
     input.signal?.throwIfAborted();
   }
@@ -335,6 +327,12 @@ export const createParrotImportSession = (files: readonly string[], options: Par
     db()
       .prepare("SELECT id, music_id AS musicId, name, sort_name AS sortName, picture_object_key AS pictureObjectKey, picture_tried_at AS pictureTriedAt FROM artists WHERE id = ?")
       .get(id) as (ArtistRow & { pictureObjectKey: string | null; pictureTriedAt: number | null }) | undefined;
+  const hold = createConnectionHold({
+    log: (message) => log(`[parrot-import] ${message}`),
+    onChange: (waiting) => report({ waiting }),
+    signal: options.signal,
+    wait: options.retryWait,
+  });
   /** Seals one album cover or artist photo copy with the library key and stores it; resolves to its object key. */
   const storeCover = (bytes: Uint8Array) =>
     uploadCover({ token: options.token, libraryKeyBase64: options.libraryKeyBase64, bytes, clientType: options.clientType, appId: PARROT_APP_ID, upload: transport.upload });
@@ -345,6 +343,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
     if (known?.pictureObjectKey || (known?.pictureTriedAt && known.pictureTriedAt > Date.now() - PARROT_ARTIST_PICTURE_RETRY_MS)) return;
     photosOut.add(artistId);
     options.onArtistPhotosAsked?.([...photosOut]);
+    // Not held through a lost connection: the pass after the import asks again.
     const asked = (async () => {
       try {
         const photo = await lookup(musicId);
@@ -414,6 +413,8 @@ export const createParrotImportSession = (files: readonly string[], options: Par
     extraOps: takePhotos,
     replayOp: keepUserPhoto,
     saveTurn: options.saveTurn,
+    whenConnected: hold.run,
+    signal: options.signal,
     onPublished: options.onPublished,
     onLastPublish: () => {
       lastPublish = true;
@@ -535,8 +536,9 @@ export const createParrotImportSession = (files: readonly string[], options: Par
       }
       // Already a single small (or undecodable) picture: nothing to add.
       if (album.coverObjectKey && !copies.thumb) return;
-      const coverObjectKey = await storeCover(copies.large);
-      const coverThumbObjectKey = copies.thumb ? await storeCover(copies.thumb) : null;
+      const { large, thumb } = copies;
+      const coverObjectKey = await hold.run(() => storeCover(large));
+      const coverThumbObjectKey = thumb ? await hold.run(() => storeCover(thumb)) : null;
       // The album as it is now: another song of it may have changed it while the cover uploaded.
       await apply((library) => {
         const now = getParrotAlbumRow(library, albumId);
@@ -575,7 +577,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
     /** Reads the account's latest library; every step works on it. */
     async open() {
       if (writer.isOpen()) return;
-      const state = await fetchParrotLibraryState(publishOptions);
+      const state = await hold.run(() => fetchParrotLibraryState(publishOptions));
       writer.open(state);
       artistsBefore = new Set((state.db.prepare("SELECT id FROM artists").all() as Array<{ id: string }>).map((row) => row.id));
     },
@@ -633,7 +635,6 @@ export const createParrotImportSession = (files: readonly string[], options: Par
       count.sendingStarted(file);
       return uploadParrotOriginal({
         token: options.token,
-        userId: options.userId,
         libraryKey,
         fileId: probe.ids.fileId,
         fileHash: probe.fileHash,
@@ -646,6 +647,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
         onChunk: (declaredBytes) => onProgress(count.sent(file, declaredBytes, probe.size)),
         signal,
         slots,
+        hold,
         log,
       });
     },
@@ -743,9 +745,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
       if (sha256Hex(bytes) !== made.fileHash) throw new Error(`the light copy ${made.path} changed on disk`);
       return uploadParrotFile({
         token: options.token,
-        userId: options.userId,
         libraryKey,
-        fileId: made.fileId,
         fileHash: made.fileHash,
         bytes,
         clientType: options.clientType,
@@ -753,6 +753,7 @@ export const createParrotImportSession = (files: readonly string[], options: Par
         openUploadSession: transport.openUploadSession,
         signal,
         slots,
+        hold,
       });
     },
     /** The light copy is made and stored: its commit waits for its song to be published first. */

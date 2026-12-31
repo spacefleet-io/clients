@@ -245,6 +245,17 @@ describe("MobileBottomSheet", () => {
     expect(second.onClose).toHaveBeenCalledTimes(1);
   });
 
+  /**
+   * @bugfix
+   * @regression-proof TalkBack opened every sheet on the nameless dark area behind it and said "Unlabelled" (#9124).
+   * @req UX-A11Y-01[badger-mobile]
+   */
+  it("keeps the area behind the sheet out of a screen reader's way", () => {
+    mount();
+    const behind = byTestId("s-backdrop").find((node) => isHost(node, "Pressable"));
+    expect(behind.props).toMatchObject({ accessible: false, importantForAccessibility: "no" });
+  });
+
   it("slides out without reporting a close when hidden from outside", () => {
     const { onClose, onClosed } = mount();
     act(() =>

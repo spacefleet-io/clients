@@ -94,7 +94,8 @@ describe("@space/ui shared primitives", () => {
       expect(element.props.duration).toBeUndefined();
       expect(element.props.visibleToasts).toBe(MAX_VISIBLE.desktop);
       expect(element.props.position).toBe("top-right");
-      expect(element.props.offset).toBe(96);
+      // Below the library's row, whose Filter and Sort stay in reach (UX-NOTICE-01).
+      expect(element.props.offset).toEqual({ top: 168, right: 40 });
       expect(element.props.richColors).toBe(true);
       expect(element.props.expand).toBe(false);
       console.info("[ui-primitives:notifications] toaster default config assertions passed");

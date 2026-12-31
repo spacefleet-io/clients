@@ -126,13 +126,20 @@ describe("[@bugfix][@regression-proof] ArtworkImage replacing a picture on scree
     expect(imgs()[0], "the drawn element is the one kept").toBe(next);
   });
 
-  it("crops the picture to fill the tile, unless it is asked whole", () => {
-    const fit = (whole?: boolean) => {
-      act(() => root.render(<ArtworkImage source={{ kind: "url", url: "blob:heat" }} alt="" whole={whole} />));
-      const { classList } = container.querySelector("img")!;
-      return ["object-cover", "object-contain"].filter((name) => classList.contains(name));
+  it("crops the picture to fill the tile, unless whole is asked for when the crop would show", () => {
+    const fit = (picture: [number, number], frame: [number, number], wholeWhenCut?: boolean) => {
+      act(() => root.render(<ArtworkImage key={`${picture} ${frame} ${wholeWhenCut}`} source={{ kind: "url", url: "blob:heat" }} alt="" wholeWhenCut={wholeWhenCut} />));
+      const img = container.querySelector("img")!;
+      const sizes = { naturalWidth: picture[0], naturalHeight: picture[1], clientWidth: frame[0], clientHeight: frame[1] };
+      for (const [name, value] of Object.entries(sizes)) Object.defineProperty(img, name, { value });
+      act(() => img.dispatchEvent(new Event("load")));
+      return ["object-cover", "object-contain"].filter((name) => img.classList.contains(name)).join();
     };
-    expect(fit()).toEqual(["object-cover"]);
-    expect(fit(true)).toEqual(["object-contain"]);
+    expect(fit([1000, 1000], [200, 300])).toBe("object-cover");
+    expect(fit([1000, 1000], [200, 300], true), "an audiobook's square cover").toBe("object-contain");
+    expect(fit([1600, 2100], [200, 300], true), "a wide cover").toBe("object-contain");
+    expect(fit([450, 800], [200, 300], true), "a tall cover").toBe("object-contain");
+    expect(fit([1000, 1450], [200, 300], true), "a cover of about the frame's shape").toBe("object-cover");
+    expect(fit([1000, 1500], [300, 300], true), "an ebook's cover in the player's square").toBe("object-contain");
   });
 });

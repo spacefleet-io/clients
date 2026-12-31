@@ -15,6 +15,7 @@ import { join, resolve } from "node:path";
 
 import { MAC_MINIMUM_SYSTEM_VERSION, resolvePackageTarget, stageDirFor } from "./scripts/package-targets.mjs";
 import { asarFileExcludes } from "./scripts/packaged-asar-lib.mjs";
+import { appImageLicenceFiles } from "@space/desktop-platform-linux/packaging/appimage-licences";
 import { LINUX_FORMATS, nativeLinuxPackageOptions } from "@space/desktop-platform-linux/packaging/linux-packages";
 import { linuxAfterInstallScript, withLinuxModes } from "@space/desktop-platform-linux/packaging/file-modes";
 import { ELECTRON_LANGUAGES } from "@space/desktop-platform/packaging/packaged-locales-lib";
@@ -79,7 +80,7 @@ export const createBuilderConfig = ({ targetId, updateFeedUrl = DEFAULT_UPDATE_F
     },
     // Per target (scripts/package-targets.mjs): "Badger" everywhere, Badger.app on macOS (REL-MAC-05).
     productName: target.productName,
-    electronVersion: "45.8.2",
+    electronVersion: "45.8.3",
     npmRebuild: false,
     asarUnpack: ["**/*.node"],
     // Only the locales the UI supports (en, fr, nl, de); see packages/desktop-platform/packaging/packaged-locales-lib.mjs.
@@ -102,6 +103,8 @@ export const createBuilderConfig = ({ targetId, updateFeedUrl = DEFAULT_UPDATE_F
       maintainer: "SpaceFleet <contact@spacefleet.io>",
       vendor: "SpaceFleet",
       icon: LINUX_ICONS,
+      // REL-LIC-06: the licences of the libraries electron-builder adds to the AppImage.
+      extraFiles: appImageLicenceFiles(appDir),
     },
     // REL-DIST-14: the .deb/.rpm/.pacman are named "spacebadger" (Debian/Ubuntu's own "badger" is BadgerDB 2.x) and
     // take over the "badger" packages Badger 0.1.0/0.1.1 installed.

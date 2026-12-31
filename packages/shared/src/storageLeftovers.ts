@@ -64,3 +64,23 @@ export const findStorageLeftovers = (input: {
     .map(({ key }) => key);
   return { leftovers, protectedCount: candidates.length - leftovers.length };
 };
+
+export type LeftoverReport = { stored: number; deleted: number; protectedCount: number };
+
+/** Deletes an app's leftovers from storage. Null when nothing was judged. */
+export const deleteStorageLeftovers = async (args: {
+  listStored: () => Promise<ReadonlyArray<StoredPiece>>;
+  /** What the server's current library uses; null when the library at hand is not proven to be that one. */
+  keysInUse: () => Promise<ReadonlySet<string> | null>;
+  remove: (keys: string[]) => Promise<unknown>;
+  now: () => number;
+}): Promise<LeftoverReport | null> => {
+  // Listed before the library is judged: a piece stored for a later library is then never in the list.
+  const stored = await args.listStored();
+  const inUse = await args.keysInUse();
+  if (!inUse) return null;
+  // One wait for everything, pictures too: a cover may be the user's own file, which nothing can fetch again.
+  const { leftovers, protectedCount } = findStorageLeftovers({ stored, inUse, now: args.now() });
+  if (leftovers.length > 0) await args.remove(leftovers);
+  return { stored: stored.length, deleted: leftovers.length, protectedCount };
+};

@@ -7,6 +7,7 @@
  * @covers packages/dodo-core/src/pdf.ts
  */
 import { expect, test } from "bun:test";
+import { withMissingFrom } from "../src/bookInfo";
 import { isAdobeLocked, isPdf, pdfBookInfo } from "../src/pdf";
 
 const ascii = (text: string) => new TextEncoder().encode(text);
@@ -15,7 +16,7 @@ const info = (titles: string[], authors: string[] = [], language: string | null 
 test("takes the first title that is one", () => {
   expect(info(["  Calculus\n Made\u0000 Easy "]).title).toBe("Calculus Made Easy");
   expect(info(["Untitled", "Emma"]).title).toBe("Emma");
-  for (const title of ["", "Microsoft Word - thesis.doc", "book_final.indd", "main.dvi", "Document1", "untitled"]) expect(info([title]).title).toBeNull();
+  for (const title of ["", "Microsoft Word - thesis.doc", "book_final.indd", "main.dvi", "Document1", "untitled", "AAL2E_03.book", "http://books.example/blogs/ALGER"]) expect(info([title]).title).toBeNull();
   expect(info(["What is a PDF?"]).title).toBe("What is a PDF?");
 });
 
@@ -28,9 +29,16 @@ test("tells several authors from one written last name first", () => {
   expect(info([], ["Administrator", " ; "])).toMatchObject({ authors: [], sortAuthor: "" });
 });
 
+test("takes neither a web address nor the program that made the file for an author", () => {
+  expect(info([], ["https://books.example/blogs/ALGER", "Jules Verne"]).authors).toEqual(["Jules Verne"]);
+  expect(pdfBookInfo({ titles: [], authors: ["Zamzar", "Jules Verne"], programs: ["Zamzar"], language: null }).authors).toEqual(["Jules Verne"]);
+});
+
 test("keeps a language only when it is a language code", () => {
   expect(info([], [], "en-GB").language).toBe("en-GB");
-  expect(info([], [], "English (UK)").language).toBeNull();
+  for (const damaged of ["English (UK)", "sF", "und"]) expect(info([], [], damaged).language).toBeNull();
+  // An EPUB keeps what it says; Calibre's file fills in for a code that names none.
+  expect(withMissingFrom({ ...info([]), language: "UND" }, info([], [], "fr")).language).toBe("fr");
 });
 
 test("knows a PDF by its content, even when it begins late", () => {

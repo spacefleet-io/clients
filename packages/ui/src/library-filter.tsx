@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
+import { groupDigits } from "@space/shared/format";
 import { LibraryModalSection, LibraryPills, type LibraryPill } from "./library-row";
 import { Input } from "./input";
 
@@ -22,6 +23,7 @@ export const FILTER_CHIP_LIMIT = 15;
 export function LibraryFilterPicker({
   searchPlaceholder,
   emptyText,
+  language,
   moreLabel,
   options,
   selected,
@@ -29,6 +31,8 @@ export function LibraryFilterPicker({
 }: {
   searchPlaceholder: string;
   emptyText: string;
+  /** The app's language: groups the digits of "+N more". */
+  language: string;
   /** The "+N more" chip's words, given N. */
   moreLabel: (count: number) => string;
   options: LibraryFilterOption[];
@@ -57,7 +61,7 @@ export function LibraryFilterPicker({
   if (hidden > 0)
     pills.push({
       id: "__more",
-      label: moreLabel(hidden),
+      label: groupDigits(moreLabel(hidden), language),
       onClick: () => {
         setExpanded(true);
         setFocusChip(pills.length - 1);

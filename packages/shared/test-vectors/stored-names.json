@@ -1,0 +1,65 @@
+{
+  "files": [
+    {
+      "libraryKeySha256Of": "test key 1",
+      "appId": "dodo",
+      "fileHash": "9a30a503b2862c51c3c5acd7fbce2f1f784cf4658ccf8e87d5023a90c21c0714",
+      "placementId": "ea46c5fd-229e-0047-bcd6-48711da41f36",
+      "whole": [
+        "dc89e7a4-41b0-67f5-8ee6-b5e8aef7d9b2",
+        "f5041c23-4b2a-9f1c-dc12-142c50c8d188",
+        "e10d600e-4db5-9d7d-4209-9527cad91e8c"
+      ],
+      "split": [
+        "fe99eefc-d5b9-ecd6-eb3b-65f95bcd121b",
+        "a9c90c2d-b07f-7943-c886-0472316c1af1",
+        "9635d9be-1351-9ac3-3802-1ee74a8fdc0e"
+      ],
+      "tags": "e8854434-b563-9e39-f8b3-a9269282615a"
+    },
+    {
+      "libraryKeySha256Of": "test key 1",
+      "appId": "parrot",
+      "fileHash": "9a30a503b2862c51c3c5acd7fbce2f1f784cf4658ccf8e87d5023a90c21c0714",
+      "placementId": "cdfdef67-a0cb-f378-eafc-9ff711793737",
+      "whole": [
+        "5443c980-e724-2bb9-8e9d-b5e27ec1e614",
+        "d5c83a20-c79e-f083-b0b9-08d2eb7599ef",
+        "d2a91e75-2b82-58f0-c91b-6b9f89611baa"
+      ],
+      "split": [
+        "9a1fafd6-e242-b8e4-f1c4-3b46943aa5e9",
+        "943e7b64-413a-f2a6-2de5-07145c09d632",
+        "f986bee5-6bfd-add4-b6d5-523610148abe"
+      ],
+      "tags": "47e076c7-2b50-4587-db14-ba122a75ece2"
+    },
+    {
+      "libraryKeySha256Of": "test key 2",
+      "appId": "dodo",
+      "fileHash": "9a30a503b2862c51c3c5acd7fbce2f1f784cf4658ccf8e87d5023a90c21c0714",
+      "placementId": "9d98c928-78d3-230e-7df2-61fa73fb8a98",
+      "whole": [
+        "6bbeb125-8996-ff58-e49c-d0f1c5ffdf2d",
+        "a205f7aa-4531-63f6-c9ec-c0c2d2bb3d29",
+        "62a29539-23ef-a2b5-ad77-1b386a3bfa2e"
+      ],
+      "split": [
+        "cd452fd8-aef7-674f-aef2-557b2470f105",
+        "b3f2b91c-2299-7b0d-fb56-63c4b23801f9",
+        "e5c1b524-be09-c415-2fb5-c4e3ec868a48"
+      ],
+      "tags": "01361bdd-057e-6a59-bbfb-783cdc7b87d0"
+    }
+  ],
+  "conversions": [
+    {
+      "attempt": "00000000-0000-4000-8000-000000000001",
+      "pieces": [
+        "f34d320b-cc48-67b6-a959-3d6da36c5625",
+        "b0227918-a0b6-5189-e9b6-d6c382442123"
+      ],
+      "tags": "a5a85f68-e4ce-026e-1c24-a55521368abb"
+    }
+  ]
+}

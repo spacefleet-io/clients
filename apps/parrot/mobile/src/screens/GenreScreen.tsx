@@ -25,7 +25,7 @@ import { GenreCollage, genreCoverKeys, useCountText } from "./genres";
 import { SongListRow, songKeptMark, songRowLinks, songRowNames } from "./SongListRow";
 import { useKept, useOfflineReach } from "./kept";
 import { Body, ErrorText } from "./ui";
-import { PageBackButton, usePageTop } from "./pageBack";
+import { PageBackButton, usePageBottom, usePageTop } from "./pageBack";
 import { fixedRowHeight, useFixedRowLayout } from "./listLayout";
 import { ParrotSky } from "./sky";
 import type { RootStack } from "./routes";
@@ -63,6 +63,7 @@ export const GenreScreen = ({ route, navigation }: NativeStackScreenProps<RootSt
   const reach = useOfflineReach();
   const skyScroll = useAppRefreshScroll();
   const top = usePageTop();
+  const bottom = usePageBottom();
   const { fontScale } = useWindowDimensions();
   const rowHeight = fixedRowHeight({ picture: 40, padY: spacing.md, fontSizes: [16, 13], fontScale });
   const { list: rows, onHeaderLayout } = useFixedRowLayout({ rowHeight, paddingTop: top });
@@ -78,7 +79,7 @@ export const GenreScreen = ({ route, navigation }: NativeStackScreenProps<RootSt
       <SubjectGoneBack gone={gone} kind="genre" textKey="notify.screen.genreGone" />
       <FlatList
         testID="genre-page"
-        contentContainerStyle={[styles.list, { paddingTop: top }]}
+        contentContainerStyle={[styles.list, { paddingTop: top, paddingBottom: spacing.xl + bottom }]}
         data={list}
         keyExtractor={(song, i) => `${song.id}:${i}`}
         {...rows}
@@ -202,7 +203,7 @@ export const GenreScreen = ({ route, navigation }: NativeStackScreenProps<RootSt
 
 const styles = StyleSheet.create({
   // No `gap`: rows sit apart by the long list's separator (listLayout.tsx).
-  list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
+  list: { paddingHorizontal: spacing.lg },
   header: { paddingBottom: spacing.xs },
   crumbs: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, marginBottom: spacing.md },
   crumbStep: { flexDirection: "row", alignItems: "center", gap: 4 },

@@ -13,7 +13,7 @@ import { phoneAddMusicPictures } from "./addMusicPictures";
 import { openAddMusicReview } from "./addMusicReview";
 import { phoneCoverCopies } from "./coverCopies";
 import { phoneGenreIndex } from "./genreIndex";
-import { keepImportedLyrics, libraryQuery, libraryToken, openLibraryKey, publishSongOps, splitsOriginals, storeSealedCopy, uploadSongPiece } from "./library";
+import { keepImportedLyrics, libraryQuery, libraryToken, openLibraryKey, publishSongOps, splitsOriginals, openSongPieces, storeSealedCopy } from "./library";
 import { lookupClient } from "./lookup";
 import { sealSfv1 } from "@space/mobile-shell/media-seal";
 import { phoneSongStartHold } from "./songStart";
@@ -24,19 +24,24 @@ const whenFree = () => phoneSongStartHold.whenFree("add_music");
 
 export const phoneAddMusicHandlers = ({ userId }: { userId: string }) =>
   createAddMusicHandlers({
-    userId,
     libraryKey: openLibraryKey,
     query: libraryQuery,
     splitOriginals: splitsOriginals,
     hashFile,
     readRange: readFileRange,
-    storeRange: async (range, libraryKey, { rawKey, ...object }) => {
-      await whenFree();
-      return withSealedRange(range, libraryKey, (sealed) => uploadSongPiece(rawKey, sealed, object));
-    },
-    storeBytes: async (bytes, libraryKey, { rawKey, ...object }) => {
-      await whenFree();
-      return uploadSongPiece(rawKey, sealSfv1(libraryKey, bytes), object);
+    openPieces: (placementId) => {
+      const { store, close } = openSongPieces(placementId);
+      return {
+        storeRange: async (range, libraryKey, object) => {
+          await whenFree();
+          return withSealedRange(range, libraryKey, (sealed) => store(object, sealed));
+        },
+        storeBytes: async (bytes, libraryKey, object) => {
+          await whenFree();
+          return store(object, sealSfv1(libraryKey, bytes));
+        },
+        close,
+      };
     },
     lightCopy: withOpusCopy,
     cover: async (coverId) => {

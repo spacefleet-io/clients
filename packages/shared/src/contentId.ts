@@ -9,10 +9,6 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 export const contentShortId = (prefix: string, ...parts: Array<string | number>): string =>
   `${prefix}-${bytesToHex(sha256(utf8ToBytes(parts.map(String).join("\u0000")))).slice(0, 24)}`;
 
-/** One imported file = one placement (one silo), stable per app, account and file so a re-run resumes. */
-export const contentPlacementId = (appId: string, userId: string, fileHash: string): string =>
-  `${appId}-${bytesToHex(sha256(utf8ToBytes(`${userId}:${fileHash}`))).slice(0, 32)}`;
-
 /** One hash for a thing made of several files: the same whatever their order and their names. */
 export const contentSetHash = (prefix: string, fileHashes: readonly string[]): string =>
   bytesToHex(sha256(utf8ToBytes([prefix, ...[...fileHashes].sort()].join("\u0000"))));

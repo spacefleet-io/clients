@@ -3,7 +3,7 @@ import { createBackgroundKeeper } from "../src/background";
 import type { UploadBatchSnapshot, UploadSnapshot } from "../src/queue";
 
 const batch = (over: Partial<UploadBatchSnapshot<unknown, unknown>>): UploadSnapshot<unknown, unknown> => ({
-  batches: [{ id: "a", createdAt: 0, total: 4, done: 1, bytes: 200, sentBytes: 50, hold: null, ended: false, setAside: [], ...over }],
+  batches: [{ id: "a", createdAt: 0, total: 4, done: 1, alreadyThere: 0, bytes: 200, sentBytes: 50, hold: null, ended: false, setAside: [], ...over }],
 });
 
 const keeper = () => {

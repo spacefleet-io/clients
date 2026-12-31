@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ImportResult } from "@space/library-import/importCount";
-import { importJobPayload, importJobRecord, runImportJobs, stepOutput } from "@space/library-import/importJobs";
+import { importJobPayload, importJobRecord, runImportJobs, stepOutput, storedOutput } from "@space/library-import/importJobs";
 import type { IngestJobRecord } from "@space/runtime-jobs";
 import { createEngineV2, type EngineV2, type StepHandlerCtx } from "@space/runtime-jobs-engine/engineV2";
 import { createDodoImportSession, type DodoBookProbe, type DodoImportOptions, type DodoImportSession, type DodoStoredBook } from "./importer";
@@ -39,8 +39,9 @@ export const registerDodoImportHandlers = (engine: EngineV2, sessionFor: (job: I
   });
   on("commit", async (ctx, session, file) => {
     ctx.reportProgress(0, "Adding to the library", "commit");
-    const stored = await stepOutput<DodoStoredBook | null>(engine, ctx.job.jobId, "upload", "stored");
-    ctx.emitOutputs({ outcome: await session.commit(ctx.job.jobId, file, await probeOf(ctx), stored) });
+    const probe = await probeOf(ctx);
+    const stored = await storedOutput<DodoStoredBook | null>(engine, ctx.job.jobId, "stored", () => session.upload(file, probe, ctx.signal, () => {}));
+    ctx.emitOutputs({ outcome: await session.commit(ctx.job.jobId, file, probe, stored) });
   });
 };
 

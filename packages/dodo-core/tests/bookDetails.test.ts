@@ -12,7 +12,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { dodoLibraryMigrationStatements } from "@space/dodo-library-db-definition";
 import { type BookDetailsRow, bookDetailsOf, bookDetailsSql, NO_BOOK_DETAILS } from "../src/bookDetails";
-import { findBook, isReadable, SHELF_BOOKS_SQL, shelfBookOf, type ShelfBookRow, versionsOf } from "../src/shelf";
+import { findBook, canListen, isReadable, SHELF_BOOKS_SQL, shelfBooksOf, type ShelfBookRow, versionsOf } from "../src/shelf";
 
 test("DODO-CORE-DETAILS-001 answers a description and the first recording of a book", () => {
   const db = new Database(":memory:");
@@ -38,13 +38,18 @@ test("DODO-CORE-DETAILS-001 answers a description and the first recording of a b
   expect(details("gone")).toEqual(NO_BOOK_DETAILS);
   expect(db.query(bookDetailsSql(false)).all()).toHaveLength(3);
 
-  const shelf = (db.query(SHELF_BOOKS_SQL).all() as ShelfBookRow[]).map(shelfBookOf);
-  expect(Object.fromEntries(shelf.map((one) => [one.id, isReadable(one)]))).toEqual({ text: true, both: true, sound: false });
-  expect(Object.fromEntries(shelf.map((one) => [one.id, one.recordingId]))).toEqual({ text: null, both: "both", sound: "sound" });
+  book.run("drawn", "Drawn", "Drawn", null);
+  file.run("drawn-1", "drawn", "cbz", "h6", 1);
+
+  const shelf = shelfBooksOf(db.query(SHELF_BOOKS_SQL).all() as ShelfBookRow[]);
+  expect(Object.fromEntries(shelf.map((one) => [one.id, isReadable(one)]))).toEqual({ text: true, both: true, sound: false, drawn: true });
+  // A comic is read and never heard: its pages are pictures.
+  expect(Object.fromEntries(shelf.map((one) => [one.id, canListen(one)]))).toEqual({ text: true, both: true, sound: true, drawn: false });
+  expect(Object.fromEntries(shelf.map((one) => [one.id, one.recordingId]))).toEqual({ text: null, both: "both", sound: "sound", drawn: null });
 
   db.run("INSERT INTO books_apart (recording_id, ebook_id) VALUES ('sound', 'both'), ('sound', 'text')");
-  const apart = (db.query(SHELF_BOOKS_SQL).all() as ShelfBookRow[]).map(shelfBookOf).map((one) => [one.id, one.apartFrom]);
-  expect(Object.fromEntries(apart)).toEqual({ text: [], both: [], sound: ["both", "text"] });
+  const apart = shelfBooksOf(db.query(SHELF_BOOKS_SQL).all() as ShelfBookRow[]).map((one) => [one.id, one.apartFrom]);
+  expect(Object.fromEntries(apart)).toEqual({ text: [], both: [], sound: ["both", "text"], drawn: [] });
 });
 
 test("an ebook and its audiobook are one book: the ebook speaks, the audiobook adds what it does not say", () => {
@@ -60,10 +65,10 @@ test("an ebook and its audiobook are one book: the ebook speaks, the audiobook a
   file.run("sound-1", "sound", "m4b", "h2", 7);
   db.run("INSERT INTO audiobooks (book_file_id, narrators, duration_ms, parts, chapters) VALUES ('sound-1', '[\"Ann\"]', 9, '[]', '[]')");
 
-  const shelf = (db.query(SHELF_BOOKS_SQL).all() as ShelfBookRow[]).map(shelfBookOf);
+  const shelf = shelfBooksOf(db.query(SHELF_BOOKS_SQL).all() as ShelfBookRow[]);
   expect(shelf).toHaveLength(1);
   expect(shelf[0]).toMatchObject({
-    id: "text", title: "Around the Moon", series: { id: "se" }, seriesPosition: 2, publisher: "Hetzel", coverKey: "big", thumbKey: "small", coverIsSquare: true, format: "epub", recordingId: "sound", createdAt: 7,
+    id: "text", title: "Around the Moon", series: { id: "se" }, seriesPosition: 2, publisher: "Hetzel", coverKey: "big", thumbKey: "small", format: "epub", recordingId: "sound", createdAt: 7,
   });
   expect(versionsOf(shelf[0]!)).toEqual(["text", "sound"]);
   expect(findBook(shelf, "sound")).toBe(shelf[0]);
@@ -71,7 +76,12 @@ test("an ebook and its audiobook are one book: the ebook speaks, the audiobook a
     expect(db.query(bookDetailsSql(true)).all(id)).toEqual([expect.objectContaining({ id: "text", description: "Read by Ann.", narrators: '["Ann"]' })]);
   }
   expect(db.query(bookDetailsSql(false)).all()).toHaveLength(1);
+  // A comic has the shape of a page too, though nothing reads it yet in place of an ebook.
+  db.run("INSERT INTO books (id, kind, title, sort_title, authors, sort_author, cover_object_key, created_at) VALUES ('comic', 'comic', 'Strand', 'Strand', '[]', '', 'front', 1)");
+  file.run("comic-1", "comic", "cbz", "h3", 1);
+  expect(findBook(shelfBooksOf(db.query(SHELF_BOOKS_SQL).all() as ShelfBookRow[]), "comic")).toMatchObject({ kind: "comic", recordingId: null });
+  db.run("DELETE FROM books WHERE id = 'comic'");
   // A cover of the ebook's own is a page's, not a square.
   db.run("UPDATE books SET cover_object_key = 'page' WHERE id = 'text'");
-  expect(shelfBookOf(db.query(SHELF_BOOKS_SQL).get() as ShelfBookRow)).toMatchObject({ coverKey: "page", thumbKey: null, coverIsSquare: false });
+  expect(shelfBooksOf(db.query(SHELF_BOOKS_SQL).all() as ShelfBookRow[])[0]).toMatchObject({ coverKey: "page", thumbKey: null });
 });

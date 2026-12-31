@@ -2,20 +2,19 @@
 // the screens' queries. That copy is also the offline library (OFFL-NET-01): the phone opens it at once on every start
 // and keeps it when the server cannot be reached, until sign-out. The app gives its schema upgrades, SQLite plugin,
 // file module and storage; an app that also saves changes from the phone writes them through `run` and `readBytes`.
-import { Buffer } from "buffer";
+import type { LaterDeflateCodec } from "@space/library-db-definition/payloadCompression";
 import { STORAGE_FORMAT_VERSION } from "@space/library-db-definition/storageFormat";
 import { downloadStorageObjectViaTunnel, getLibraryDbForLaunch } from "@space/shared/api";
 import type { SpaceAppId } from "@space/shared/appScope";
 import { decryptBytesToBytes } from "../libraryEnvelope";
-import { fflateCodec } from "../libraryOps";
 import { openRemoteLibrarySnapshot } from "../librarySnapshot";
+import { readFileInParts, writeFileInParts, type PhoneFileParts } from "./file-parts";
 import { phoneLibraryDb, type PhoneFiles } from "./library-claim";
 
 /** The part of `react-native-fs` the library copy uses. */
-export type PhoneLibraryFiles = PhoneFiles & {
+export type PhoneLibraryFiles = PhoneFiles & PhoneFileParts & {
   exists: (path: string) => Promise<boolean>;
   mkdir: (dir: string) => Promise<void>;
-  writeFile: (path: string, contents: string, encoding: "base64") => Promise<void>;
   moveFile: (from: string, to: string) => Promise<void>;
   copyFile: (from: string, to: string) => Promise<void>;
 };
@@ -63,11 +62,15 @@ export type PhoneLibraryCopy = {
   remove: () => Promise<void>;
 };
 
+/** `PRAGMA user_version` as a database file's header holds it. */
+const schemaVersionOf = (dbBytes: Uint8Array) => new DataView(dbBytes.buffer, dbBytes.byteOffset).getUint32(60);
+
 export const createPhoneLibraryCopy = ({
   app,
   upgradeStatements,
   sqlite,
   files,
+  codec,
   storage,
   onClosed,
   log,
@@ -77,6 +80,8 @@ export const createPhoneLibraryCopy = ({
   upgradeStatements: (fileVersion: number) => readonly string[];
   sqlite: { openDatabase: (params: { name: string; location: "default" | "Documents" }) => Promise<PhoneLibraryDatabase> };
   files: PhoneLibraryFiles;
+  /** Opens the compressed library, in native code: in JavaScript a big one stops the app for seconds (LIB-FMT-07). */
+  codec: LaterDeflateCodec;
   /** The app's small settings store (AsyncStorage). */
   storage: { getItem: (key: string) => Promise<string | null>; setItem: (key: string, value: string) => Promise<void>; removeItem: (key: string) => Promise<void> };
   /** The open library is going (replaced, undone, signed out): forget what was read from it. */
@@ -121,7 +126,7 @@ export const createPhoneLibraryCopy = ({
 
   /**
    * The open library being replaced in place (a newer snapshot, a save undone): it is closed while the new file is
-   * written and opened, so a read meanwhile (a page reading again) waits for the new one instead of failing.
+   * moved over it and opened, so whoever needs it meanwhile waits for the new one instead of failing (#9020).
    */
   let replacing: Promise<void> | null = null;
   const replaceDb = async (work: () => Promise<void>): Promise<void> => {
@@ -135,10 +140,18 @@ export const createPhoneLibraryCopy = ({
     }
   };
 
-  const openDb = (): PhoneLibraryDatabase => {
+  const openDb = async (): Promise<PhoneLibraryDatabase> => {
+    if (!db && replacing) {
+      log(`${app}.library.read_waits_for_reopen`, {});
+      await replacing;
+    }
     if (!db) throw new Error("LIBRARY_NOT_OPEN");
     return db;
   };
+
+  /** The newer library's file being written beside the open one, which stays readable until it is whole. */
+  let writing: Promise<unknown> | null = null;
+  const pendingPath = () => `${dbPath()}.download`;
 
   const openSession = (): PhoneLibrarySession => {
     if (!session) throw new Error("LIBRARY_NOT_OPEN");
@@ -173,7 +186,7 @@ export const createPhoneLibraryCopy = ({
           });
           throw err;
         }),
-      inflate: fflateCodec,
+      inflate: codec,
       supportedStorageFormatVersion: STORAGE_FORMAT_VERSION,
       log,
     }).catch((error: unknown) => {
@@ -181,16 +194,25 @@ export const createPhoneLibraryCopy = ({
       throw error;
     });
     if (removals !== startedAt) throw new Error("LIBRARY_REMOVED");
+    // A library this build cannot read throws here, with the copy it can read still open and on the phone.
+    upgradeStatements(schemaVersionOf(dbBytes));
+    const path = dbPath();
+    await files.mkdir(path.slice(0, path.lastIndexOf("/")));
+    // Written beside the copy, then moved over it: a write cut short (the app killed, the disk full) never leaves a
+    // broken file where the offline copy was.
+    const write = writeFileInParts(files, pendingPath(), dbBytes);
+    const written = write.catch(() => undefined);
+    writing = written;
+    try {
+      await write;
+    } finally {
+      if (writing === written) writing = null;
+    }
+    if (removals !== startedAt) throw new Error("LIBRARY_REMOVED");
     await replaceDb(async () => {
       await closeDb();
-      const path = dbPath();
-      await files.mkdir(path.slice(0, path.lastIndexOf("/")));
-      // Written beside the copy, then moved over it: a write cut short (the app killed, the disk full) never leaves a
-      // broken file where the offline copy was.
-      const pending = `${path}.download`;
-      await files.writeFile(pending, Buffer.from(dbBytes).toString("base64"), "base64");
       await files.unlink(path).catch(() => undefined);
-      await files.moveFile(pending, path);
+      await files.moveFile(pendingPath(), path);
       db = await openFile();
       openedVersion = snapshotVersion;
       session = { token, libraryKey };
@@ -226,7 +248,7 @@ export const createPhoneLibraryCopy = ({
       const { token, libraryKey } = openSession();
       await open(token, libraryKey);
     },
-    isOpen: () => db !== null,
+    isOpen: () => db !== null || (replacing !== null && session !== null),
     isMissing: () => missing,
     version: () => openedVersion,
     published: (version) => {
@@ -236,26 +258,22 @@ export const createPhoneLibraryCopy = ({
     session: () => session,
     openSession,
     query: async <T>(sql: string, params: unknown[] = []) => {
-      if (!db && replacing) {
-        log(`${app}.library.read_waits_for_reopen`, {});
-        await replacing;
-      }
-      const [result] = await openDb().executeSql(sql, params);
+      const [result] = await (await openDb()).executeSql(sql, params);
       const rows: T[] = [];
       for (let i = 0; i < result.rows.length; i += 1) rows.push(result.rows.item(i) as T);
       return rows;
     },
     run: async (statements) => {
-      await openDb().sqlBatch(statements.map(({ sql, params }): [string, unknown[]] => [sql, [...params]]));
+      await (await openDb()).sqlBatch(statements.map(({ sql, params }): [string, unknown[]] => [sql, [...params]]));
     },
     readBytes: async () => {
       // Android opens SQLite in WAL mode: fold the log into the file before reading it.
-      await openDb().executeSql("PRAGMA wal_checkpoint(TRUNCATE)");
-      return new Uint8Array(Buffer.from(await files.readFile(dbPath(), "base64"), "base64"));
+      await (await openDb()).executeSql("PRAGMA wal_checkpoint(TRUNCATE)");
+      return readFileInParts(files, dbPath());
     },
     keepAside: async () => {
       const aside = `${dbPath()}.before-save`;
-      await openDb().executeSql("PRAGMA wal_checkpoint(TRUNCATE)");
+      await (await openDb()).executeSql("PRAGMA wal_checkpoint(TRUNCATE)");
       await files.unlink(aside).catch(() => undefined);
       await files.copyFile(dbPath(), aside);
       return () =>
@@ -270,7 +288,8 @@ export const createPhoneLibraryCopy = ({
     remove: async () => {
       removals += 1;
       // A file being written is let through first, so what it leaves is erased too.
-      if (replacing) await replacing;
+      await writing;
+      await replacing;
       session = null;
       missing = false;
       await closeDb();

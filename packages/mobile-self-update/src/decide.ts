@@ -1,8 +1,10 @@
 import type { RepoApk } from "@space/shared/androidRepo";
 import type { InstallManager } from "./installSource";
 
-/** REL-UPD-06: one day between checks while the app stays open, and the "Later" snooze. */
+/** REL-UPD-06: the "Later" snooze duration (one day). */
 export const DAY_MS = 24 * 60 * 60 * 1000;
+/** REL-UPD-06: 15 minutes between automatic update checks while the app stays open or returns to the foreground. */
+export const CHECK_INTERVAL_MS = 15 * 60 * 1000;
 
 /**
  * What the app does with the newest APK in our repository:
@@ -42,5 +44,5 @@ export const offerFor = ({ manager, autoUpdate, installedVersionCode, installedS
   return autoUpdate && now >= snoozedUntil ? "prompt" : "offer";
 };
 
-/** A check is due on each launch (`lastCheck` 0) and then once a day. */
-export const checkDue = (lastCheck: number, now: number) => lastCheck === 0 || now - lastCheck >= DAY_MS;
+/** A check is due on each launch (`lastCheck` 0) and then every 15 minutes. */
+export const checkDue = (lastCheck: number, now: number) => lastCheck === 0 || now - lastCheck >= CHECK_INTERVAL_MS;

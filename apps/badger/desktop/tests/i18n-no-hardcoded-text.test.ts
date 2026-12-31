@@ -158,7 +158,7 @@ const ALLOWED: Array<{ file: string; lines?: [number, number]; why: string }> = 
   { file: "packages/desktop-shell/src/window-drop/index.tsx", lines: [170, 350], why: "drop-zone debug reasons, logged only" },
   // --- renderer: logs, diagnostics, error text that is only logged ---
   { file: "apps/badger/desktop/src/renderer/src/components/FileIngestionDialog.tsx", lines: [542, 570], why: "candidateDebug reasons, logged only" },
-  { file: "apps/badger/desktop/src/renderer/src/components/fileIngestionEditionGuess.ts", lines: [15, 24], why: "cut names read from a file's own name; they become the edition's stored name, which the user can rename" },
+  { file: "apps/badger/desktop/src/renderer/src/components/fileIngestionEditionGuess.ts", lines: [15, 34], why: "cut names read from a file's own name or container title; they become the edition's stored name, which the user can rename" },
   { file: "apps/badger/desktop/src/renderer/src/components/fileIngestionTracks.ts", lines: [55, 66], why: "words a file's own track names use, matched not shown" },
   { file: "apps/badger/desktop/src/renderer/src/lib/actionableErrors.ts", why: "an error pattern matched, not shown" },
   { file: "apps/badger/desktop/src/renderer/src/lib/ffmpegCapabilities.ts", why: "\"Quick Sync\": Intel product name" },

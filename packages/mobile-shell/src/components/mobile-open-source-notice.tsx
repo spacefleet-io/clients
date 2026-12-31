@@ -19,11 +19,12 @@ type MobileOpenSourceNoticeProps = {
  * UX-SET-03: the line that opens each app's credits place on phones and TVs, "<App> is open source, under the GPL-3.0
  * licence.", then "View the source code", which opens the public client repository in the system browser. The TV
  * shows the address and a QR code to scan with a phone instead, since it cannot open a browser or be typed on. Then
- * the credits of the language pickers' flag artwork (UX-I18N-10) and of the bundled Inter and Space Grotesk fonts.
+ * the credits of the language pickers' flag artwork (UX-I18N-10) and of the bundled Inter and Space Grotesk fonts,
+ * and in Dodo of its speech recogniser.
  */
 export const MobileOpenSourceNotice = ({ language, product, openLinks, scale = 1, style }: MobileOpenSourceNoticeProps) => {
   const theme = useMobileShellTheme();
-  const { notice, linkLabel, url, flags, fonts } = openSourceFor(language, product);
+  const { notice, linkLabel, url, flags, fonts, speech } = openSourceFor(language, product);
   const muted = { color: theme.colors.textMuted, fontFamily: theme.font.family.sans, fontSize: 13 * scale, lineHeight: 19 * scale };
   const link = { color: theme.colors.accent, fontFamily: theme.font.family.sans, fontSize: 15 * scale, fontWeight: "700" as const };
   return (
@@ -54,6 +55,11 @@ export const MobileOpenSourceNotice = ({ language, product, openLinks, scale = 1
       <Text style={muted} testID="open-source-fonts">
         {fonts}
       </Text>
+      {speech ? (
+        <Text style={muted} testID="open-source-speech">
+          {speech}
+        </Text>
+      ) : null}
     </View>
   );
 };

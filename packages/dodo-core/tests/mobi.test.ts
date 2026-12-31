@@ -241,6 +241,13 @@ test("lists the chapters of both forms where the reader shows them", async () =>
   ]);
 });
 
+test("names of chapters, which this format stores as HTML, are read as text, and signs escaped twice in the chapter list too", async () => {
+  const file = kindle({ text, contents: [{ label: "Q&amp;A&#160;&lt;1&gt;", position: 0 }, { label: "Summary&amp;#xA0;", position: 50 }] });
+  const [part] = openMobi(file).parts;
+  expect(readMobiContents(part!.record, part!.tables.contents!).map(({ label }) => label)).toEqual(["Q&A\u00a0<1>", "Summary&#xA0;"]);
+  expect((await chaptersOf(file)).map(({ title }) => title)).toEqual(["Q&A <1>", "Summary"]);
+});
+
 test("a book whose table of contents is damaged has no chapters, and nothing else is lost", async () => {
   const options: KindleOptions = { text, about, contents: [{ label: "A", position: 50 }] };
   expect(await chaptersOf(kindle(options))).toHaveLength(1);

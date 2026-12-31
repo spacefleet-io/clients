@@ -14,7 +14,7 @@ import { ImportReview } from "./addMusic/ImportReview";
 import { useAddMusicWords } from "./addMusic/parts";
 import { MusicImportCard } from "./addMusic/Progress";
 import { QuotaGate } from "./addMusic/QuotaGate";
-import { PageBackButton, usePageTop } from "./pageBack";
+import { PageBackButton, usePageBottom, usePageTop } from "./pageBack";
 import type { RootStack } from "./routes";
 import { Body, ErrorText, Title } from "./ui";
 
@@ -27,13 +27,14 @@ const PickPage = () => {
   const flow = useAddMusicFlow();
   const { batches } = useAddMusicUploads();
   const top = usePageTop();
+  const bottom = usePageBottom();
   const pick = (kind: "files" | "folder") =>
     account?.pick(kind).catch((error: unknown) => {
       log.warn("add_music.pick_failed", { kind, error: String(error) });
       notify(t("shell.addMusic.scanFailed"), "error");
     });
   return (
-    <ScrollView contentContainerStyle={[styles.page, { paddingTop: top }]}>
+    <ScrollView contentContainerStyle={[styles.page, { paddingTop: top, paddingBottom: spacing.xl + bottom }]}>
       <Title>{t("shell.addMusic.title")}</Title>
       {flow.step === "reading" ? (
         <View style={styles.reading} testID="add-music-reading">
@@ -94,7 +95,7 @@ export const AddMusicScreen = ({ navigation }: NativeStackScreenProps<RootStack,
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  page: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.md },
+  page: { paddingHorizontal: spacing.lg, gap: spacing.md },
   reading: { gap: spacing.md, paddingVertical: spacing.xl },
   readingText: { color: colors.textMuted, fontSize: 15, textAlign: "center" },
 });

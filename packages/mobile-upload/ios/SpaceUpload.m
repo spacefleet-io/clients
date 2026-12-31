@@ -8,6 +8,8 @@ RCT_EXTERN_METHOD(pickFolder : (RCTPromiseResolveBlock)resolve reject : (RCTProm
 RCT_EXTERN_METHOD(takeSharedFiles : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(releaseFile : (NSString *)uri resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(releaseUnusedFiles : (NSArray *)needed resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(deflateRaw : (NSString *)base64 last : (BOOL)last resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(inflateRaw : (NSString *)base64 resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(readRange : (NSString *)uri offset : (double)offset length : (double)length resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(hashFile : (NSString *)uri resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(sealRange : (NSString *)uri offset : (double)offset length : (double)length maxPadding : (double)maxPadding libraryKey : (NSString *)libraryKey resolve : (RCTPromiseResolveBlock)resolve reject : (RCTPromiseRejectBlock)reject)

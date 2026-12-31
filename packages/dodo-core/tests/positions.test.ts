@@ -4,13 +4,15 @@
  * @req DODO-READ-05[dodo]
  * @req DODO-READ-06[dodo]
  * @req DODO-READ-07[dodo]
+ * @req DODO-LIB-07[dodo]
  * @why A reader never loses their place: a save that is late, sent twice, or never answered does not move them back,
  *   and one that could not be sent goes out later. Going back on purpose works. A profile's look follows it too, and so
- *   do its bookmarks and highlights: none is lost, none comes back once removed.
- * @covers packages/dodo-core/src/positions.ts packages/dodo-core/src/look.ts packages/dodo-core/src/marks.ts
+ *   do its bookmarks and highlights: none is lost, none comes back once removed. How it reads a series of comics follows it as well.
+ * @covers packages/dodo-core/src/positions.ts packages/dodo-core/src/look.ts packages/dodo-core/src/comicView.ts packages/dodo-core/src/marks.ts
  */
 import { describe, expect, test } from "bun:test";
 import type { ReadingLookRow, ReadingMarkRow, ReadingPositionRow } from "@space/dodo-library-db-definition";
+import { comicViewOf, type ComicViewRow } from "../src/comicView";
 import { DEFAULT_READING_LOOK, readingLookOf, type ReadingLook } from "../src/look";
 import { createReadingPlaces, mergeReadingPosition, type EditReadingRecords } from "../src/positions";
 
@@ -19,17 +21,23 @@ const startServer = () => {
   const positions = new Map<string, ReadingPositionRow>();
   const looks = new Map<string, ReadingLookRow>();
   const marks = new Map<string, ReadingMarkRow>();
+  const views = new Map<string, ComicViewRow>();
   const books = new Map([["b1", "b1"], ["b2", "b2"]]);
-  const state = { positions, looks, marks, books, saves: 0, online: true, answerLost: false };
+  const shelves = new Map([["b1", { ownerId: "series", kind: "comic" as const }], ["b2", { ownerId: "b2", kind: "manga" as const }]]);
+  const state = { positions, looks, marks, views, books, shelves, saves: 0, online: true, answerLost: false };
   const edit: EditReadingRecords = async (plan) => {
     await null;
     if (!state.online) throw new Error("offline");
-    const ops = plan({ positions: [...positions.values()], looks: [...looks.values()], marks: [...marks.values()], books });
+    const ops = plan({ positions: [...positions.values()], looks: [...looks.values()], marks: [...marks.values()], views: [...views.values()], books, shelves });
     if (ops.length === 0) return;
     state.saves += 1;
     for (const op of ops) {
       if (op.type === "reading_position.set") positions.set(`${op.payload.profileId}/${op.payload.bookId}`, op.payload);
       if (op.type === "reading_look.set") looks.set(op.payload.profileId, op.payload);
+      if (op.type === "comic_view.set") {
+        const key = `${op.payload.profileId}/${op.payload.ownerId}/${op.payload.kind}`;
+        views.set(key, { ...views.get(key), ...op.payload });
+      }
       if (op.type === "reading_mark.set") marks.set(op.payload.id, op.payload);
       if (op.type === "reading_mark.delete") marks.delete(op.payload.id);
     }
@@ -62,10 +70,12 @@ const startDevice = async (server: Server, name: string, kept: { text: string | 
     /** Page `n` of a book of 100. */
     turnTo: (n: number) => places.move({ cfi: `page-${n}`, fraction: n / 100 }),
     lookOf: (profileId = "ann") => places.look({ profileId, stored: server.looks.get(profileId) ?? null }),
+    viewOf: (profileId = "ann", shelf: { ownerId: string; kind: ComicViewRow["kind"] } = SERIES) => places.view({ profileId, ...shelf, stored: [...server.views.values()] }),
     marksOf: (profileId = "ann", bookId = "b1") => places.marks({ profileId, bookId, stored: [...server.marks.values()] }),
   };
 };
 
+const SERIES = { ownerId: "series", kind: "comic" as const };
 const page = (n: number) => ({ cfi: `page-${n}`, fraction: n / 100 });
 const opened = (n: number) => ({ ...page(n), fileId: "file-b1" });
 
@@ -268,7 +278,7 @@ describe("a save that goes wrong", () => {
     await desk.flush("back");
     expect([...server.positions.keys()]).toEqual(["ann/b2"]);
     await desk.writes.idle();
-    expect(JSON.parse(desk.kept.text!)).toEqual({ device: "desk", unsent: [], looks: [], marks: [] });
+    expect(JSON.parse(desk.kept.text!)).toEqual({ device: "desk", unsent: [], looks: [], marks: [], views: [] });
   });
 
   test("a damaged file of kept places does not stop the reading", async () => {
@@ -343,6 +353,88 @@ describe("the look a profile chose", () => {
       textSize: 100,
       lineSpacing: null,
     });
+  });
+});
+
+describe("how a profile reads a series of comics", () => {
+  const ann = { profileId: "ann", ...SERIES };
+
+  test("shows on its other devices, for no other profile, series or type", async () => {
+    const server = startServer();
+    const desk = await startDevice(server, "desk");
+    const phone = await startDevice(server, "phone");
+    expect(desk.viewOf()).toEqual({});
+    desk.setView(ann, { direction: "rtl" });
+    expect(desk.viewOf()).toEqual({ direction: "rtl" });
+    await desk.flush("hidden");
+    expect(phone.viewOf()).toEqual({ direction: "rtl" });
+    expect(phone.viewOf("ben")).toEqual({});
+    expect(phone.viewOf("ann", { ownerId: "b2", kind: "manga" })).toEqual({});
+    expect(phone.viewOf("ann", { ...SERIES, kind: "manga" })).toEqual({});
+  });
+
+  test("offline, it lasts through a restart, and what is chosen next is added to it", async () => {
+    const server = startServer();
+    const first = await startDevice(server, "phone");
+    server.online = false;
+    first.setView(ann, { direction: "rtl" });
+    first.setView(ann, { layout: "spread" });
+    await first.flush("hidden");
+    await first.writes.idle();
+    const second = await startDevice(server, "phone", first.kept);
+    expect(second.viewOf()).toEqual({ direction: "rtl", layout: "spread" });
+    server.online = true;
+    await second.flush("started");
+    expect([...server.views.values()]).toEqual([{ ...ann, direction: "rtl", layout: "spread" }]);
+    await second.writes.idle();
+    expect(JSON.parse(second.kept.text!).views).toEqual([]);
+  });
+
+  test("a device that changes one thing leaves what another device chose for the rest", async () => {
+    const server = startServer();
+    const desk = await startDevice(server, "desk");
+    const phone = await startDevice(server, "phone");
+    phone.setView(ann, { direction: "rtl" });
+    desk.setView(ann, { layout: "spread" });
+    await desk.flush("hidden");
+    expect(phone.viewOf()).toEqual({ direction: "rtl", layout: "spread" });
+    await phone.flush("hidden");
+    expect(desk.viewOf()).toEqual({ direction: "rtl", layout: "spread" });
+    const saves = server.saves;
+    desk.setView(ann, { direction: "rtl" });
+    await desk.flush("hidden");
+    expect(server.saves).toBe(saves);
+  });
+
+  test("changed again while it was being sent, the later one goes out next", async () => {
+    const server = startServer();
+    const [hold, reached] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const slow = await startDevice({ ...server, edit: (plan) => server.edit(plan).then(() => (reached.resolve(), hold.promise)) }, "slow");
+    slow.setView(ann, { direction: "rtl" });
+    const saving = slow.flush("hidden");
+    await reached.promise;
+    slow.setView(ann, { direction: "ltr" });
+    hold.resolve();
+    await saving;
+    await slow.flush("hidden");
+    expect([...server.views.values()]).toEqual([{ ...ann, direction: "ltr" }]);
+  });
+
+  test("of a deleted profile, or of a series that is gone, is not sent", async () => {
+    const server = startServer();
+    const desk = await startDevice(server, "desk");
+    desk.setView({ profileId: "ben", ...SERIES }, { direction: "rtl" });
+    desk.drop("u1", "ben");
+    desk.setView({ ...ann, ownerId: "gone" }, { direction: "rtl" });
+    await desk.flush("hidden");
+    expect(server.views.size).toBe(0);
+    await desk.writes.idle();
+    expect(JSON.parse(desk.kept.text!).views).toEqual([]);
+  });
+
+  test("written by a later version, only what this one knows is used", () => {
+    expect(comicViewOf({ direction: "up", layout: "spread", zoom: 2 })).toEqual({ layout: "spread" });
+    expect([comicViewOf(null), comicViewOf({ direction: null, layout: null })]).toEqual([{}, {}]);
   });
 });
 

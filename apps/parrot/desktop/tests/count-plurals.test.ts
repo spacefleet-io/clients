@@ -20,6 +20,7 @@ const scanning = (total: number): ParrotImportStatus => ({
   bytesDone: 0,
   bytesTotal: 0,
   published: 0,
+  waiting: false,
   currentFile: null,
   error: null,
 });
@@ -42,6 +43,14 @@ describe("Parrot count strings", () => {
     expect(scanLine("en", 2)).toBe("Reading 1 of 2 songs…");
     expect(scanLine("fr", 1)).toBe("Lecture de 1 sur 1 morceau…");
     expect(scanLine("fr", 2)).toBe("Lecture de 1 sur 2 morceaux…");
+  });
+
+  // @req INGS-RESUME-01[parrot]
+  it("an upload that waits for the connection says so, and only while it runs", () => {
+    const uploading: ParrotImportStatus = { ...scanning(3), phase: "uploading", waiting: true };
+    expect(importLine(translator("en"), "en", uploading)).toBe("Waiting for a connection…");
+    expect(importLine(translator("en"), "en", { ...uploading, waiting: false })).toContain("1");
+    expect(importLine(translator("en"), "en", { ...uploading, running: false, phase: "failed" })).not.toContain("Waiting");
   });
 
   it("the unreadable-files line agrees with its count in English and French", () => {

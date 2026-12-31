@@ -56,6 +56,7 @@ function Page() {
         tab={tab}
         onTab={setTab}
         counts={[{ n: shown.shownCount, text: `${shown.shownCount} shown` }]}
+        language="en"
         prefs={shown.prefs}
         onPrefs={shown.setPrefs}
         genres={shown.genres}

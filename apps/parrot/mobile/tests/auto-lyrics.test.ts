@@ -20,13 +20,14 @@ import { PARROT_LIBRARY_MIGRATIONS, PARROT_LIBRARY_SCHEMA_VERSION } from "@space
 const state = vi.hoisted(() => ({ db: null as null | DatabaseSync, saves: [] as string[], version: 7 }));
 const log = (step: string, detail: unknown) => console.info(`[PARROT-MOBILE-AUTO-LYRICS-001] ${step}`, JSON.stringify(detail));
 
+vi.mock("@space/mobile-upload/deflate", async () => ({ nativeDeflateCodec: (await import("@space/mobile-shell/libraryOps")).fflateCodec }));
 vi.mock("react-native-quick-crypto", async () => ({ default: await vi.importActual("node:crypto") }));
 vi.mock("react-native-fs", () => ({
   default: {
     DocumentDirectoryPath: "/data/app/files",
     CachesDirectoryPath: "/data/app/cache",
     mkdir: async () => undefined,
-    writeFile: async () => undefined,
+    appendFile: async () => undefined,
     unlink: async () => undefined,
     moveFile: async () => undefined,
     exists: async () => false,
@@ -61,7 +62,7 @@ vi.mock("@react-native-async-storage/async-storage", () => {
 });
 vi.mock("@space/shared/api", () => ({ getLibraryDb: async () => ({}) }));
 vi.mock("@space/mobile-shell/librarySnapshot", () => ({
-  openRemoteLibrarySnapshot: async () => ({ dbBytes: new Uint8Array([1]), snapshotVersion: 7 }),
+  openRemoteLibrarySnapshot: async () => ({ dbBytes: new Uint8Array(100), snapshotVersion: 7 }),
 }));
 vi.mock("@space/mobile-shell/libraryEnvelope", () => ({ decryptBytesToBytes: async (_key: string, bytes: Uint8Array) => bytes }));
 vi.mock("@space/library-db-definition/storageFormat", () => ({ STORAGE_FORMAT_VERSION: 1 }));

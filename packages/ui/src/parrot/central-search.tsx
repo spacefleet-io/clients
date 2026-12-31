@@ -21,6 +21,7 @@ import { searchPaletteStrings } from "@space/shared/searchPaletteStrings";
 import { allAtOnce, runInSlices, type SliceStats } from "@space/shared/slices";
 
 import { RenderBoundary } from "../render-boundary";
+import { SearchPaletteHeading } from "../search-palette";
 import { cn } from "../utils";
 
 /**
@@ -381,9 +382,7 @@ export function ParrotCentralSearchPalette({
                 {entries.map((entry, index) => {
                   const heading =
                     entry.group !== lastGroup ? (
-                      <li key={`group:${entry.group}`} role="presentation" data-testid="search-palette-group" className="px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground first:pt-1">
-                        {groupName(entry.group)}
-                      </li>
+                      <SearchPaletteHeading>{groupName(entry.group)}</SearchPaletteHeading>
                     ) : null;
                   lastGroup = entry.group;
                   if (entry.type === "more") {

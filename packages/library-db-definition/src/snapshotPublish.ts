@@ -9,7 +9,7 @@
  *   3. a manifest listing them (JSON, sealed) and a key probe (32 random bytes, sealed);
  *   4. PUT /library/db over `baseVersion`, with the manifest's chunk set as `chunkRefs` (a stale base: HTTP 409).
  */
-import { encodeCompressedFrame, type DeflateCodec } from "./payloadCompression";
+import { encodeCompressedFrameLater, type LaterDeflateCodec } from "./payloadCompression";
 import { asRollbackJournalImage, assertWholeLibraryImage } from "./sqliteImage";
 
 /** Size of one uploaded snapshot chunk; readers take it from the manifest. */
@@ -33,7 +33,7 @@ export type LibrarySnapshotUploadManifest = {
 export type LibrarySnapshotPublishDeps = {
   /** The library envelope (`IV(12) | ciphertext | tag(16)`, AES-256-GCM) with the account's library key. */
   seal: (plaintext: Uint8Array) => Promise<Uint8Array>;
-  codec: DeflateCodec;
+  codec: LaterDeflateCodec;
   sha256Hex: (bytes: Uint8Array) => Promise<string>;
   /** The snapshot's id (a UUID). */
   randomId: () => string;
@@ -75,7 +75,7 @@ export const publishLibrarySnapshotWith = async (
   const started = Date.now();
   assertWholeLibraryImage(dbBytes, "publish");
   const image = asRollbackJournalImage(dbBytes);
-  const sealed = await deps.seal(encodeCompressedFrame(image, deps.codec));
+  const sealed = await deps.seal(await encodeCompressedFrameLater(image, deps.codec));
   const chunks: (LibrarySnapshotManifestChunk & { data: Uint8Array })[] = [];
   for (let offset = 0; offset < sealed.length; offset += LIBRARY_SNAPSHOT_CHUNK_BYTES) {
     const data = sealed.slice(offset, offset + LIBRARY_SNAPSHOT_CHUNK_BYTES);

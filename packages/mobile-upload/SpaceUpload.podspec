@@ -14,6 +14,7 @@ Pod::Spec.new do |s|
   s.source_files = "ios/**/*.{h,m,swift}"
   s.swift_version = "5.0"
   s.frameworks   = "CryptoKit", "UIKit", "UniformTypeIdentifiers"
+  s.libraries    = "z"
   s.pod_target_xcconfig = { "DEFINES_MODULE" => "YES" }
 
   if respond_to?(:install_modules_dependencies, true)

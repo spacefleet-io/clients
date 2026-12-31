@@ -11,15 +11,16 @@ import { searchFuzzyGroups, searchFuzzyGroupsSlices, type FuzzyGroupHits, type F
 import { runInSlices, type SliceStats } from "@space/shared/slices";
 import type { PhoneSearchStrings } from "@space/shared/searchPaletteStrings";
 import { useKeyboardInset } from "../keyboard";
-import { useMobileShellTheme } from "../theme";
+import { UNAVAILABLE_LOOK, useMobileShellTheme } from "../theme";
 
 export type MobileSearchGroup<T> = { id: string; index: FuzzyIndex<T> };
 
 /**
  * What a result row says: its title, a second line (year, artist, show and episode number) and its picture. A row with
  * `onLongPress` (Parrot: a song's sheet, with Add to queue, PAR-CARD-02) runs it when held, once the overlay has closed.
+ * An `unavailable` row (offline and not on the device, OFFL-PLAY-03) is greyed out and a tap does nothing.
  */
-export type MobileSearchRow = { key: string; title: string; subtitle?: string; art?: React.ReactNode; onLongPress?: () => void };
+export type MobileSearchRow = { key: string; title: string; subtitle?: string; art?: React.ReactNode; onLongPress?: () => void; unavailable?: boolean };
 
 export type MobileSearchOverlayProps<T> = {
   visible: boolean;
@@ -79,18 +80,24 @@ export const MobileSearchOverlay = <T,>({ visible, onClose, strings, groups, des
   const theme = useMobileShellTheme();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset(visible);
-  const [query, setQuery] = useState("");
+  // The words belong to one opening of the card: iOS can send the field's text once more while the card goes away, and
+  // the next opening starts empty all the same (#9054).
+  const [opening, setOpening] = useState({ visible, count: 0 });
+  if (opening.visible !== visible) setOpening({ visible, count: opening.count + (visible ? 1 : 0) });
+  const [typed, setTyped] = useState({ opening: 0, text: "" });
+  const setQuery = (text: string) => setTyped({ opening: opening.count, text });
+  const wordsOf = (words: typeof typed) => (words.opening === opening.count ? words.text : "");
+  const query = wordsOf(typed);
   const [opened, setOpened] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
   // A long library's results, with the query they answer; a newer query or group stops the search under way.
   const [sliced, setSliced] = useState<{ query: string; found: FuzzyGroupHits<T>[] }>(NOTHING_FOUND);
   const input = useRef<TextInputInstance>(null);
   // Typing never waits for the search: React answers the field first and the results follow.
-  const deferredQuery = useDeferredValue(query);
+  const deferredQuery = wordsOf(useDeferredValue(typed));
 
   useEffect(() => {
     if (visible) return;
-    setQuery("");
     setOpened(null);
     setShown(false);
     setSliced(NOTHING_FOUND);
@@ -214,9 +221,10 @@ export const MobileSearchOverlay = <T,>({ visible, onClose, strings, groups, des
                         testID={`search-result-${group.id}-${rank}`}
                         accessibilityRole="button"
                         accessibilityLabel={row.subtitle ? `${row.title}, ${row.subtitle}` : row.title}
-                        onPress={() => select(hit.item, group.id, rank)}
+                        accessibilityState={row.unavailable ? { disabled: true } : undefined}
+                        onPress={row.unavailable ? undefined : () => select(hit.item, group.id, rank)}
                         onLongPress={row.onLongPress ? () => hold(row, group.id, rank) : undefined}
-                        style={({ pressed }) => [styles.row, pressed && { backgroundColor: theme.colors.surface }]}
+                        style={({ pressed }) => [styles.row, row.unavailable && UNAVAILABLE_LOOK, pressed && !row.unavailable && { backgroundColor: theme.colors.surface }]}
                       >
                         {row.art !== undefined ? <View style={styles.art}>{row.art}</View> : null}
                         <View style={styles.rowText}>

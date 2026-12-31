@@ -34,9 +34,13 @@ export class LockedZipEntryError extends Error {
 type ZipEntry = { encrypted: boolean; method: number; packedSize: number; size: number; headerOffset: number };
 
 export type ZipReader = {
+  /** Every entry, folders too, in the archive's order. */
+  names: readonly string[];
   has: (name: string) => boolean;
   /** The size the archive declares for the entry, 0 when there is none. */
   sizeOf: (name: string) => number;
+  /** The entry opens with a password only. */
+  isLocked: (name: string) => boolean;
   /** The entry's bytes, or null when there is none; an entry over `maxBytes` is refused before it is unpacked. */
   read: (name: string, maxBytes: number) => Promise<Uint8Array | null>;
 };
@@ -69,6 +73,17 @@ const findDirectory = async (source: BookFileSource) => {
   throw new DamagedZipError("its list of files is missing");
 };
 
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+const latin1 = new TextDecoder("latin1");
+/** Older tools write names in the alphabet of their computer: read as UTF-8, two of them could become one name. */
+const nameOf = (bytes: Uint8Array): string => {
+  try {
+    return utf8.decode(bytes);
+  } catch {
+    return latin1.decode(bytes);
+  }
+};
+
 export const openZip = async (source: BookFileSource): Promise<ZipReader> => {
   if (source.size < 4 || viewOf(await readExactly(source, 0, 4)).getUint32(0, true) !== LOCAL_HEADER) throw new NotAZipError();
   const directory = await findDirectory(source);
@@ -76,11 +91,10 @@ export const openZip = async (source: BookFileSource): Promise<ZipReader> => {
   if (directory.size > MAX_DIRECTORY_BYTES) throw new DamagedZipError("its list of files is too long");
   const bytes = await readExactly(source, directory.offset, directory.size);
   const view = viewOf(bytes);
-  const text = new TextDecoder();
   const entries = new Map<string, ZipEntry>();
   for (let at = 0; at + 46 <= bytes.length && view.getUint32(at, true) === DIRECTORY_ENTRY; ) {
     const nameEnd = at + 46 + view.getUint16(at + 28, true);
-    entries.set(text.decode(bytes.subarray(at + 46, nameEnd)), {
+    entries.set(nameOf(bytes.subarray(at + 46, nameEnd)), {
       encrypted: (view.getUint16(at + 8, true) & 1) === 1,
       method: view.getUint16(at + 10, true),
       packedSize: view.getUint32(at + 20, true),
@@ -91,8 +105,10 @@ export const openZip = async (source: BookFileSource): Promise<ZipReader> => {
   }
 
   return {
+    names: [...entries.keys()],
     has: (name) => entries.has(name),
     sizeOf: (name) => entries.get(name)?.size ?? 0,
+    isLocked: (name) => entries.get(name)?.encrypted ?? false,
     async read(name, maxBytes) {
       const entry = entries.get(name);
       if (!entry) return null;

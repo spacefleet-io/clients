@@ -4,7 +4,7 @@
  * it imports, and what one card shows of its own.
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { formatLocalizedStorage } from "@space/shared/format";
+import { formatCount, formatLocalizedStorage } from "@space/shared/format";
 import type { ClientUiLanguage } from "@space/shared/i18n";
 import { IMPORT_FAILURE_REASONS, importFailureReason, type ImportFailureReason } from "@space/shared/importFailure";
 import { useAppBusyMark } from "@space/ui/app-busy-mark";
@@ -126,9 +126,9 @@ function useImportRetry(job: ImportJob, actions: ImportJobActions) {
 /** What an ended import added, found already there and could not import, each count in its own plural form. */
 export const importCountsText = (t: ImportJobTranslate, language: ClientUiLanguage, status: ImportStatus): string =>
   [
-    t(`jobs.counts.added.${pluralForm(language, status.imported)}`, { n: status.imported }),
-    t(`jobs.counts.skipped.${pluralForm(language, status.skipped)}`, { n: status.skipped }),
-    t(`jobs.counts.failed.${pluralForm(language, status.failed)}`, { n: status.failed }),
+    t(`jobs.counts.added.${pluralForm(language, status.imported)}`, { n: formatCount(status.imported, language) }),
+    t(`jobs.counts.skipped.${pluralForm(language, status.skipped)}`, { n: formatCount(status.skipped, language) }),
+    t(`jobs.counts.failed.${pluralForm(language, status.failed)}`, { n: formatCount(status.failed, language) }),
   ].join(" · ");
 
 /** The import's first source, then "and 2 more" for the others. */
@@ -137,26 +137,34 @@ export const importNameText = (t: ImportJobTranslate, language: ClientUiLanguage
 
 /** One line for where an import stands (PAR-UP-04): reading, waiting for the review, uploading, adding, done, failed or stopped. */
 export function importLine(t: ImportJobTranslate, language: ClientUiLanguage, status: ImportStatus): string | null {
+  if (status.running && status.waiting) return t("import.waitingConnection");
   switch (status.phase) {
     case "idle":
       return null;
     case "scanning":
       return status.total > 0
-        ? t(`import.scanningCount.${pluralForm(language, status.total)}`, { done: status.done, total: status.total })
+        ? t(`import.scanningCount.${pluralForm(language, status.total)}`, {
+            done: formatCount(status.done, language),
+            total: formatCount(status.total, language),
+          })
         : t("import.scanning");
     case "review":
       return t("import.review.ready");
     case "uploading":
       return t("import.uploading", {
-        done: status.done,
-        total: status.total,
+        done: formatCount(status.done, language),
+        total: formatCount(status.total, language),
         doneSize: formatLocalizedStorage(status.bytesDone, language),
         totalSize: formatLocalizedStorage(status.bytesTotal, language),
       });
     case "publishing":
       return t("import.publishing");
     case "done":
-      return t("import.done", { imported: status.imported, skipped: status.skipped, failed: status.failed });
+      return t("import.done", {
+        imported: formatCount(status.imported, language),
+        skipped: formatCount(status.skipped, language),
+        failed: formatCount(status.failed, language),
+      });
     case "failed":
       return t(importErrorPart(status.error ?? "").key);
     case "cancelled":
@@ -189,6 +197,7 @@ const importJobEnded = (status: ImportStatus) => !status.running && importEnded(
 /** UX-JOBS-02: an import's pill, in the same words and colours as Badger's job pills. Still running (the library
  * reloads after the last song), it reads Uploading, never Done. */
 const importPill = (status: ImportStatus): { key: ImportJobTextKey; tone: DesktopJobTone } => {
+  if (status.running && status.waiting) return { key: "jobs.status.paused", tone: "amber" };
   if (status.running && status.phase !== "scanning") return { key: "jobs.status.uploading", tone: "cyan" };
   switch (status.phase) {
     case "scanning":
@@ -456,7 +465,7 @@ function ImportJobItem({
         onToggle={() => setExpanded(!expanded)}
         artwork={card?.cover ? <img src={card.cover} alt="" className="h-full w-full object-cover" /> : null}
         title={card?.title ?? name}
-        countLabel={counts ?? (status.total > 0 ? unitCount(status.total) : started)}
+        countLabel={counts ?? (status.waiting ? line : null) ?? (status.total > 0 ? unitCount(status.total) : started)}
         badge={badge}
         action={action}
         testId="import-job-card"

@@ -99,7 +99,7 @@ vi.mock("../src/state/playlistEditor", () => ({
 vi.mock("../src/state/playlistTags", () => ({ PlaylistTagChips: () => null }));
 vi.mock("../src/screens/art", () => ({ ParrotArt: () => null }));
 vi.mock("../src/screens/kept", () => ({ useKept: () => ({ state: () => "off", entry: () => undefined }), useOfflineReach: () => null, KeptLine: () => null }));
-vi.mock("../src/screens/pageBack", () => ({ PageBackButton: () => null, usePageTop: () => 100 }));
+vi.mock("../src/screens/pageBack", () => ({ PageBackButton: () => null, usePageTop: () => 100, usePageBottom: () => 0 }));
 vi.mock("../src/screens/sky", async () => {
   const react = await vi.importActual<typeof ReactModule>("react");
   return { ParrotSky: ({ children }: { children?: React.ReactNode }) => react.createElement("Sky", {}, children) };

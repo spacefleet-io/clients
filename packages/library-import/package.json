@@ -10,6 +10,7 @@
   "exports": {
     "./audioFile": "./src/audioFile.ts",
     "./chunkSlots": "./src/chunkSlots.ts",
+    "./connection": "./src/connection.ts",
     "./covers": "./src/covers.ts",
     "./findFiles": "./src/findFiles.ts",
     "./importCount": "./src/importCount.ts",
@@ -26,7 +27,7 @@
     "@space/runtime-jobs-engine": "workspace:*",
     "@space/shared": "workspace:*",
     "jpeg-js": "^0.4.4",
-    "music-metadata": "^13.7.0",
+    "music-metadata": "^13.11.0",
     "pngjs": "^7.0.0"
   }
 }

@@ -44,6 +44,7 @@ export type BadgerLibraryControlsLabels = {
  */
 export function BadgerLibraryControls<S extends string, V extends string>({
   labels,
+  language,
   genreOptions,
   actorOptions,
   genres,
@@ -63,6 +64,8 @@ export function BadgerLibraryControls<S extends string, V extends string>({
   disabled = false,
 }: {
   labels: BadgerLibraryControlsLabels;
+  /** The app's language: groups the digits of "+N more". */
+  language: string;
   genreOptions: BadgerMultiSelectOption[];
   actorOptions: BadgerMultiSelectOption[];
   genres: string[];
@@ -142,12 +145,12 @@ export function BadgerLibraryControls<S extends string, V extends string>({
         {/* A list drawn from the library shows only with two or more choices (one choice filters nothing). */}
         {genreOptions.length >= MIN_CHOICES ? (
           <LibraryModalSection label={labels.genres.title} testId="library-filter-genres">
-            <LibraryFilterPicker searchPlaceholder={labels.genres.search} emptyText={labels.genres.empty} moreLabel={labels.moreChoices} options={genreOptions} selected={draftGenres} onChange={setDraftGenres} />
+            <LibraryFilterPicker searchPlaceholder={labels.genres.search} emptyText={labels.genres.empty} language={language} moreLabel={labels.moreChoices} options={genreOptions} selected={draftGenres} onChange={setDraftGenres} />
           </LibraryModalSection>
         ) : null}
         {actorOptions.length >= MIN_CHOICES ? (
           <LibraryModalSection label={labels.actors.title} testId="library-filter-actors">
-            <LibraryFilterPicker searchPlaceholder={labels.actors.search} emptyText={labels.actors.empty} moreLabel={labels.moreChoices} options={actorOptions} selected={draftActors} onChange={setDraftActors} />
+            <LibraryFilterPicker searchPlaceholder={labels.actors.search} emptyText={labels.actors.empty} language={language} moreLabel={labels.moreChoices} options={actorOptions} selected={draftActors} onChange={setDraftActors} />
           </LibraryModalSection>
         ) : null}
         {facetSections.map((section) => (
@@ -155,6 +158,7 @@ export function BadgerLibraryControls<S extends string, V extends string>({
             <LibraryFilterPicker
               searchPlaceholder={section.labels.search}
               emptyText={section.labels.empty}
+              language={language}
               moreLabel={labels.moreChoices}
               options={section.options}
               selected={draftFacets[section.facet] ?? []}

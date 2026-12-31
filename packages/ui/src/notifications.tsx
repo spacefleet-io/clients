@@ -132,5 +132,6 @@ export const Notifications = () => {
       stopFocus();
     };
   }, []);
-  return <Toaster closeButton position="top-right" offset={96} richColors expand={false} visibleToasts={MAX_VISIBLE.desktop} />;
+  // Below the top bar and the library's row, whose Filter and Sort stay in reach (UX-NOTICE-01).
+  return <Toaster closeButton position="top-right" offset={{ top: 168, right: 40 }} richColors expand={false} visibleToasts={MAX_VISIBLE.desktop} />;
 };

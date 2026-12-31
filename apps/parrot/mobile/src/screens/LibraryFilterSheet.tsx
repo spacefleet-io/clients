@@ -104,7 +104,7 @@ type LibraryFilterSheetProps = {
 };
 
 export const LibraryFilterSheet = ({ visible, onClose, title, testID, filters, options, songFields, onApply }: LibraryFilterSheetProps) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [draft, setDraft] = useState<ParrotLibraryFilters>(filters);
   const [rangeText, setRangeText] = useState<RangeText>({});
   // Each opening starts from the filters on now.
@@ -161,6 +161,7 @@ export const LibraryFilterSheet = ({ visible, onClose, title, testID, filters, o
             single
             searchPlaceholder={t("parrot.library.searchGenres")}
             emptyText={t("parrot.library.noMatch")}
+            language={i18n.language}
             moreLabel={more}
             testID="library-genre-picker"
           />
@@ -175,6 +176,7 @@ export const LibraryFilterSheet = ({ visible, onClose, title, testID, filters, o
             single
             searchPlaceholder={t("parrot.library.searchGenres")}
             emptyText={t("parrot.library.noMatch")}
+            language={i18n.language}
             moreLabel={more}
             testID="library-decade-picker"
           />

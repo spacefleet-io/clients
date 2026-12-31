@@ -19,6 +19,7 @@ import {
 } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { ArrowDownUp, ListFilter, Plus } from "lucide-react-native";
+import { formatCount, groupDigits } from "@space/shared/format";
 import { foldSearchText } from "@space/shared/fuzzySearch";
 import { useMobileShellTheme } from "../theme";
 import { MobileBottomSheet, MobileSheetScrollView } from "./mobile-bottom-sheet";
@@ -29,8 +30,8 @@ import { NOTICE_TAB } from "./mobile-notice-tab-motion";
 /** One number of the quiet counts and its words ("14 albums", "12 of 21 movies"): the number is drawn in the text colour. */
 export type MobileLibraryCount = { n: number; text: string };
 
-/** "14 albums · 153 songs · 2 artists", quiet, each number in the text colour. */
-export const MobileLibraryCounts = ({ counts }: { counts: readonly MobileLibraryCount[] }) => {
+/** "14 albums · 1,153 songs · 2 artists", quiet, each number in the text colour, its thousands apart (UX-I18N-17). */
+export const MobileLibraryCounts = ({ counts, language }: { counts: readonly MobileLibraryCount[]; language: string }) => {
   const theme = useMobileShellTheme();
   return (
     <Text
@@ -39,18 +40,19 @@ export const MobileLibraryCounts = ({ counts }: { counts: readonly MobileLibrary
       testID="library-counts"
     >
       {counts.map((count, i) => {
-        const n = String(count.n);
-        const at = count.text.indexOf(n);
+        const n = formatCount(count.n, language);
+        const text = groupDigits(count.text, language);
+        const at = text.indexOf(n);
         return (
           <Text key={i}>
             {i > 0 ? <Text style={styles.countsDot}>{"  ·  "}</Text> : null}
             {at < 0 ? (
-              count.text
+              text
             ) : (
               <>
-                {count.text.slice(0, at)}
+                {text.slice(0, at)}
                 <Text style={[styles.countsNumber, { color: theme.colors.text }]}>{n}</Text>
-                {count.text.slice(at + n.length)}
+                {text.slice(at + n.length)}
               </>
             )}
           </Text>
@@ -259,6 +261,7 @@ export type MobileLibraryHeaderLabels = {
 export const MobileLibraryHeader = ({
   switcher,
   counts,
+  language,
   filterCount,
   filterDisabled = false,
   tools = true,
@@ -271,6 +274,8 @@ export const MobileLibraryHeader = ({
 }: {
   switcher: ReactNode;
   counts: readonly MobileLibraryCount[];
+  /** Of the app, for the counts' numbers. */
+  language: string;
   filterCount: number;
   filterDisabled?: boolean;
   tools?: boolean;
@@ -304,7 +309,7 @@ export const MobileLibraryHeader = ({
       <View style={[styles.countsLine, add && styles.countsLineWithAdd]}>
         {add ? <MobileLibraryRowButton icon={Plus} accessibilityLabel={add.label} onPress={add.onPress} testID={add.testID} /> : null}
         <View style={styles.grow}>
-          <MobileLibraryCounts counts={counts} />
+          <MobileLibraryCounts counts={counts} language={language} />
         </View>
         {active && tools && filteredAction ? <MobileLibraryClearLink label={filteredAction.label} onPress={filteredAction.onPress} testID={filteredAction.testID} /> : null}
         {active && tools ? <MobileLibraryClearLink label={labels.clear} onPress={onClear} /> : null}
@@ -462,6 +467,7 @@ export const MobileLibraryFilterPicker = ({
   onChange,
   searchPlaceholder,
   emptyText,
+  language,
   moreLabel,
   single = false,
   testID,
@@ -471,6 +477,8 @@ export const MobileLibraryFilterPicker = ({
   onChange: (next: string[]) => void;
   searchPlaceholder: string;
   emptyText: string;
+  /** The app's language: groups the digits of "+N more". */
+  language: string;
   moreLabel: (count: number) => string;
   single?: boolean;
   testID?: string;
@@ -497,12 +505,12 @@ export const MobileLibraryFilterPicker = ({
     if (hidden > 0)
       list.push({
         id: "__more",
-        label: moreLabel(hidden),
+        label: groupDigits(moreLabel(hidden), language),
         onPress: () => setExpanded(true),
         testID: "library-filter-more",
       });
     return list;
-  }, [expanded, moreLabel, onChange, options, query, searchable, selected, single]);
+  }, [expanded, language, moreLabel, onChange, options, query, searchable, selected, single]);
   return (
     <View style={styles.picker} testID={testID}>
       {searchable ? (

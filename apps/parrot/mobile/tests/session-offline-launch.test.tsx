@@ -53,6 +53,8 @@ const w = vi.hoisted(() => {
     dbDownloads: 0,
     lookups: 0,
     stopPlayback: 0,
+    /** Warnings logged: each one is an error report on a device that sends them (REL-LOG-06). */
+    warnings: [] as string[],
     probe: undefined as NodeJS.Timeout | undefined,
     appState: [] as Array<(status: string) => void>,
     /** The library module's change listeners: called with the version now open (a save, its replay or publish). */
@@ -124,7 +126,10 @@ vi.mock("@space/mobile-shell/i18n", () => ({
 vi.mock("@space/mobile-shell/logger", () => ({
   scopeLogger: () => ({
     info: (event: string, details?: unknown) => console.info("[session]", event, JSON.stringify(details ?? {})),
-    warn: (event: string, details?: unknown) => console.info("[session:warn]", event, JSON.stringify(details ?? {})),
+    warn: (event: string, details?: unknown) => {
+      w.warnings.push(event);
+      console.info("[session:warn]", event, JSON.stringify(details ?? {}));
+    },
   }),
 }));
 vi.mock("@space/mobile-shell/account-language-prompt", () => ({ askAccountLanguage: async () => "en" }));
@@ -390,6 +395,22 @@ describe("@req OFFL-NET-01[parrot] @req PAR-OFFL-04[parrot] Parrot shows its lib
     dump("connection back");
     expect(session?.library).toMatchObject({ status: "ready", version: 5 });
     expect(w.lookups).toBeGreaterThan(0);
+  });
+
+  it("@req REL-LOG-06[parrot] no copy and no network: the failed open is no reported warning, and the library opens once back", async () => {
+    w.net = "none";
+    w.reach = "online";
+    w.warnings = [];
+    await mount();
+    await advance(5_000);
+    dump("no copy, no network");
+    expect(session?.library.status).toBe("error");
+    expect(w.warnings).not.toContain("library.open_failed");
+    w.net = "up";
+    w.setReach("online");
+    await advance(5_000);
+    dump("connection back");
+    expect(session?.library).toMatchObject({ status: "ready", version: 5 });
   });
 
   it("goes offline and back any number of times without a restart, opening the newest library each time", async () => {

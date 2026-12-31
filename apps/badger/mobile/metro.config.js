@@ -3,6 +3,7 @@ const path = require('path');
 // The Google-free Android build (SF_FOSS=1, PLAT-MOBILE-06): Google Cast and Firebase imports resolve to stand-ins.
 // Outside it (Play, iOS), @space/mobile-self-update resolves to its stand-in (REL-UPD-06).
 const { withFossStubs, withSelfUpdate } = require('@space/mobile-shell/foss');
+const { withNativeBase64 } = require('@space/mobile-shell/native-base64');
 
 /**
  * Metro configuration
@@ -96,7 +97,7 @@ const config = {
     // Shared packages also run on desktop/server and import Node's crypto
     // (e.g. randomUUID in library-db-definition migrations). On device that
     // API comes from react-native-quick-crypto, a drop-in replacement.
-    resolveRequest: withSelfUpdate(withFossStubs((context, moduleName, platform) => {
+    resolveRequest: withSelfUpdate(withFossStubs(withNativeBase64((context, moduleName, platform) => {
       if (moduleName === 'node:crypto' || moduleName === 'crypto') {
         return context.resolveRequest(context, 'react-native-quick-crypto', platform);
       }
@@ -107,7 +108,7 @@ const config = {
         return context.resolveRequest({ ...context, originModulePath: path.join(__dirname, 'index.js') }, moduleName, platform);
       }
       return context.resolveRequest(context, moduleName, platform);
-    }, { 'react-native-google-cast': path.join(__dirname, 'src/lib/cast/googleCast.foss.ts') })),
+    }), { 'react-native-google-cast': path.join(__dirname, 'src/lib/cast/googleCast.foss.ts') })),
     nodeModulesPaths: [
       path.resolve(__dirname, 'node_modules'),
       path.resolve(repoRoot, 'node_modules'),

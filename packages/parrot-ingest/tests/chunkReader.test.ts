@@ -4,10 +4,10 @@
  * @why Playback reads a stored song back by byte range from 1 MiB SFV1 chunks: each chunk sealed with
  *      @space/media-crypto must decrypt to exactly its plaintext, any range must reassemble to the same bytes as
  *      the original file, and seeks must not download the same chunk twice. PAR-PLAY-08: the chunks of one file share
- *      reused tunnel sessions (one when read in turn, at most PARROT_DOWNLOAD_LANES_PER_FILE when read ahead) instead
+ *      reused tunnel sessions (one when read in turn, at most DOWNLOAD_LANES_PER_FILE when read ahead) instead
  *      of one session per chunk (2026-11-21: ~0.9 s per 1 MiB chunk, 13 s before a song started).
  * @bugfix @regression-proof
- * @covers packages/parrot-ingest/src/chunkReader.ts
+ * @covers packages/parrot-ingest/src/chunkReader.ts packages/shared/src/downloadLanes.ts
  * @covers packages/parrot-core/src/fileRange.ts
  */
 import { randomBytes } from "node:crypto";
@@ -15,7 +15,8 @@ import { describe, expect, it } from "bun:test";
 import { encryptMediaObject, sealMediaObjectWithPadding } from "@space/media-crypto";
 import { TRACK_FILE_CHUNK_SIZE_BYTES, type TrackFileChunkRow } from "@space/parrot-library-db-definition";
 import { readParrotFileRange } from "@space/parrot-core";
-import { createParrotChunkLoader, PARROT_DOWNLOAD_LANES_PER_FILE } from "../src/chunkReader";
+import { DOWNLOAD_LANES_PER_FILE } from "@space/shared/downloadLanes";
+import { createParrotChunkLoader } from "../src/chunkReader";
 import { PARROT_APP_ID } from "../src/importer";
 import { testLog } from "./helpers";
 
@@ -127,7 +128,7 @@ describe("parrot chunk loader", () => {
   });
 
   // @req PAR-PLAY-08
-  it("reads a range ahead on at most PARROT_DOWNLOAD_LANES_PER_FILE sessions side by side", async () => {
+  it("reads a range ahead on at most DOWNLOAD_LANES_PER_FILE sessions side by side", async () => {
     const store = storeFile(12 * CHUNK + 5);
     const load = createParrotChunkLoader({
       token: () => "t",
@@ -148,12 +149,12 @@ describe("parrot chunk loader", () => {
         inFlight -= 1;
       }
     };
-    const got = await collect(readParrotFileRange(store.chunks, 0, store.plain.length - 1, counting, PARROT_DOWNLOAD_LANES_PER_FILE - 1));
+    const got = await collect(readParrotFileRange(store.chunks, 0, store.plain.length - 1, counting, DOWNLOAD_LANES_PER_FILE - 1));
     log("parallel range", { ...store.dump(), most });
     expect(got.equals(Buffer.from(store.plain))).toBe(true);
-    expect(most).toBe(PARROT_DOWNLOAD_LANES_PER_FILE);
+    expect(most).toBe(DOWNLOAD_LANES_PER_FILE);
     expect(store.opens.length).toBeGreaterThan(1);
-    expect(store.opens.length).toBeLessThanOrEqual(PARROT_DOWNLOAD_LANES_PER_FILE);
+    expect(store.opens.length).toBeLessThanOrEqual(DOWNLOAD_LANES_PER_FILE);
     expect(store.calls.map((call) => call.objectKey)).toEqual(store.chunks.map((chunk) => chunk.objectKey));
     load.clear();
     expect(store.closedCount()).toBe(store.opens.length);

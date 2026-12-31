@@ -20,9 +20,12 @@ const log = (phase: string, detail: unknown = {}) => console.info(`[PARROT-MOBIL
 const fake = vi.hoisted(() => ({
   storage: new Map<string, string>(),
   network: "cellular",
-  items: [] as { id: string; kind: string; status: string; formatId: string }[],
+  items: [] as { id: string; kind: string; status: string; formatId: string; estimatedBytes?: number; totalObjects?: number }[],
   /** Files converted to the split format (PAR-FMT-01): their first object now, by track; the others are stored whole. */
   split: new Map<string, string>(),
+  /** Files stored whole under this first object instead of the default, by track. */
+  whole: new Map<string, string>(),
+  sizeBytes: 1000,
   enqueued: [] as Record<string, unknown>[],
   removed: [] as string[][],
   /** More songs of album a1, with no file: the library lists them but none can play, so keeping never holds them. */
@@ -49,7 +52,14 @@ vi.mock("@space/mobile-media-proxy/downloads", () => ({
   subscribeNativeState: () => () => undefined,
   nativeEnqueue: async (spec: Record<string, unknown>) => {
     fake.enqueued.push(spec);
-    fake.items.push({ id: spec.id as string, kind: spec.kind as string, status: "queued", formatId: spec.formatId as string });
+    fake.items.push({
+      id: spec.id as string,
+      kind: spec.kind as string,
+      status: "queued",
+      formatId: spec.formatId as string,
+      estimatedBytes: spec.estimatedBytes as number,
+      totalObjects: (spec.objects as unknown[]).length,
+    });
   },
   nativeRemove: async (ids: string[]) => {
     fake.removed.push(ids);
@@ -87,10 +97,19 @@ vi.mock("../src/lib/library", async () => {
           ["f1", "t1"],
           ["f1flac", "t1"],
           ["f2", "t2"],
-        ].map(([id, trackId]) => [id!, { firstObjectKey: fake.split.get(trackId!) ?? `obj-${trackId}-a`, whole: !fake.split.has(trackId!) }])
+        ].map(([id, trackId]) => [
+          id!,
+          {
+            firstObjectKey: fake.split.get(trackId!) ?? fake.whole.get(trackId!) ?? `obj-${trackId}-a`,
+            whole: !fake.split.has(trackId!),
+            sizeBytes: fake.sizeBytes,
+            sourceSizeBytes: fake.split.has(trackId!) ? 1000 : null,
+            chunkCount: 2,
+          },
+        ])
       ),
     fileForDownload: async ({ trackId }: { trackId: string }) => {
-      const split = fake.split.get(trackId);
+      const split = fake.split.get(trackId) ?? fake.whole.get(trackId);
       return {
         title: `Song ${trackId}`,
         artistName: "Nova",
@@ -118,6 +137,8 @@ beforeEach(() => {
   fake.removed = [];
   fake.unplayable = [];
   fake.split.clear();
+  fake.whole.clear();
+  fake.sizeBytes = 1000;
 });
 
 /** The rows Manage offline content shows, built as the screen builds them; then the one row of that kind and id. */
@@ -205,6 +226,7 @@ describe("keeping songs on the phone", () => {
     await kept.keptLibraryLoaded();
     await kept.keepItem("song", "t2", null);
     await settled(kept);
+    fake.whole.set("t2", "media/parrot-0a/f2/chunk-00000");
     // The engine holds the copy an earlier version handed over, under the bare file id.
     fake.items = [{ id: "f2", kind: "song", status: "completed", formatId: "f2" }];
     await kept.startKeeping("token-1");
@@ -215,7 +237,74 @@ describe("keeping songs on the phone", () => {
     await kept.keptLibraryLoaded();
     log("legacy-split", { removed: fake.removed, items: fake.items });
     expect(fake.removed).toEqual([["f2"]]);
-    expect(fake.items).toEqual([{ id: "f2", kind: "song", status: "queued", formatId: "f2#media/plc-phone-01/f2/split-b2-00000" }]);
+    expect(fake.items).toMatchObject([{ id: "f2", kind: "song", status: "queued", formatId: "f2#media/plc-phone-01/f2/split-b2-00000" }]);
+  });
+
+  // @req PRIV-SRV-07[parrot]
+  describe("a song moved to neutral names since it was kept", () => {
+    const OLD = "media/parrot-0a/f2/chunk-00000";
+    const NEW = "media/11111111-2222-3333-4444-555555555555/66666666-7777-8888-9999-000000000000";
+    const row = (keys: string[], sizeBytes = 1000) =>
+      ({ id: "f2", mime: "audio/mpeg", sizeBytes, chunks: keys.map((objectKey, idx) => ({ objectKey, plainOffset: idx * 500, plainSize: 500 })) }) as unknown as ParrotCore.ChunkedFile;
+    /** t2 kept on the phone under its old names, then the app opened again after `change`. */
+    const keptThen = async (status: string, change: () => void, old = OLD) => {
+      const kept = await load();
+      fake.network = "wifi";
+      if (old.includes("/chunk-")) fake.whole.set("t2", old);
+      else fake.split.set("t2", old);
+      await kept.startKeeping("token-1");
+      await kept.keptLibraryLoaded();
+      await kept.keepItem("song", "t2", null);
+      await settled(kept);
+      for (const item of fake.items) item.status = status;
+      change();
+      await kept.keptLibraryLoaded();
+      log("moved", { status, removed: fake.removed, items: fake.items });
+      return kept;
+    };
+
+    it("stays on the phone and plays by the names it was fetched under", async () => {
+      const kept = await keptThen("completed", () => fake.whole.set("t2", NEW));
+      expect(fake.removed).toEqual([]);
+      expect(kept.keptFileIdFor("t2")).toBe("f2");
+      expect(kept.keptLayout(row([NEW, `${NEW}-b`])).chunks).toEqual([
+        { objectKey: OLD, plainOffset: 0, plainSize: 500 },
+        { objectKey: "media/parrot-0a/f2/chunk-00001", plainOffset: 500, plainSize: 500 },
+      ]);
+    });
+
+    it("stays when it was already cut before the move", async () => {
+      const cut = "media/parrot-0a/f2/split-a1-00000";
+      const kept = await keptThen("completed", () => fake.split.set("t2", NEW), cut);
+      expect(fake.removed).toEqual([]);
+      expect(kept.keptLayout(row([NEW, `${NEW}-b`])).chunks.map((chunk) => chunk.objectKey)).toEqual([cut, "media/parrot-0a/f2/split-a1-00001"]);
+    });
+
+    it.each<[string, string, () => void]>([
+      ["it was still being fetched", "downloading", () => fake.whole.set("t2", NEW)],
+      ["the file has another size", "completed", () => { fake.whole.set("t2", NEW); fake.sizeBytes = 900; }],
+      ["it may have been cut too", "completed", () => fake.split.set("t2", NEW)],
+    ])("is fetched again when %s", async (_why, status, change) => {
+      await keptThen(status, change);
+      expect(fake.removed).toEqual([["f2"]]);
+      expect(fake.items).toMatchObject([{ id: "f2", status: "queued", formatId: `f2#${NEW}` }]);
+    });
+
+    it("is fetched again when the copy says no name (handed over before copy keys)", async () => {
+      await keptThen("completed", () => {
+        fake.items[0]!.formatId = "f2";
+        fake.whole.set("t2", NEW);
+      });
+      expect(fake.removed).toEqual([["f2"]]);
+    });
+
+    it("leaves the layout of any other song alone", async () => {
+      const kept = await keptThen("completed", () => undefined);
+      const own = row([OLD, "media/parrot-0a/f2/chunk-00001"]);
+      expect(kept.keptLayout(own)).toBe(own);
+      const other = { ...row([NEW]), id: "f1" };
+      expect(kept.keptLayout(other)).toBe(other);
+    });
   });
 
   it("asks which copy when a song has two, and keeps the one chosen", async () => {

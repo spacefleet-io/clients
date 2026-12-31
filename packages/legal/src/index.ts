@@ -66,7 +66,7 @@ export type LegalContent = {
     heading: string;
     intro: string;
     unavailable: string;
-    openSource: { notice: string; link: string; flags: string; fonts: string };
+    openSource: { notice: string; link: string; flags: string; fonts: string; speech: string };
   };
   consent: LegalConsent;
   pages: Record<LegalSlug, LegalPageContent>;

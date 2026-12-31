@@ -22,6 +22,6 @@ describe("Badger Linux packages pass the shared package checks", () => {
       log(check, actual);
       expect(actual, check).toEqual(expected);
     }
-    expect(checks.length).toBe(8);
+    expect(checks.length).toBe(9);
   });
 });

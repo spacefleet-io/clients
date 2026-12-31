@@ -640,7 +640,7 @@ describe("MediaPlaybackController", () => {
       expect(libraryState.upsertSkipAnalysis).toHaveBeenCalledWith(
         "media-1",
         "ep-2",
-        "external-skip-markers-v2",
+        "external-skip-markers-v3",
         expect.objectContaining({
           provider: "metadata-v1",
           status: "hit",
@@ -650,7 +650,7 @@ describe("MediaPlaybackController", () => {
       expect(libraryState.upsertSkipAnalysis).toHaveBeenCalledWith(
         "media-1",
         "ep-1",
-        "external-skip-markers-v2",
+        "external-skip-markers-v3",
         expect.objectContaining({
           provider: "metadata-v1",
           status: "miss",
@@ -671,10 +671,10 @@ describe("MediaPlaybackController", () => {
       skipMarkers: [],
     };
     libraryState.skipAnalysisRows.push({
-      id: "external-skip-markers-v2:ep-2",
+      id: "external-skip-markers-v3:ep-2",
       mediaId: "media-1",
       episodeId: "ep-2",
-      kind: "external-skip-markers-v2",
+      kind: "external-skip-markers-v3",
       payload: {
         provider: "metadata-v1",
         status: "miss",

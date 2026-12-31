@@ -22,8 +22,3 @@ export const parrotTrackIds = (input: {
   const fileId = contentShortId("tf", input.fileHash);
   return { artistId, albumArtistId, albumId, trackId, fileId };
 };
-
-export const parrotChunkKey = (fileId: string, idx: number): string => `${fileId}/chunk-${String(idx).padStart(5, "0")}`;
-
-/** The sealed object holding a split file's own tags (PAR-FMT-01), next to its chunks. */
-export const parrotTagsKey = (fileId: string): string => `${fileId}/tags`;

@@ -7,6 +7,7 @@ import type { UploadBatchSnapshot, UploadHold } from "./queue";
 
 export type ImportWords = {
   added: (count: number) => string;
+  alreadyThere: (count: number) => string;
   failed: (count: number) => string;
   uploading: (progress: { done: number; total: number; sentBytes: number; bytes: number }) => string;
   publishing: string;
@@ -43,7 +44,14 @@ type Batch = UploadBatchSnapshot<unknown, unknown>;
 export const dotted = (...parts: (string | number | null | undefined)[]) => parts.filter((part) => part !== null && part !== undefined && part !== "").join(" · ");
 
 const importLine = (batch: Batch, words: ImportWords): string => {
-  if (batch.ended) return dotted(batch.done > 0 ? words.added(batch.done) : null, batch.setAside.length > 0 ? words.failed(batch.setAside.length) : null);
+  if (batch.ended) {
+    const added = batch.done - batch.alreadyThere;
+    return dotted(
+      added > 0 ? words.added(added) : null,
+      batch.alreadyThere > 0 ? words.alreadyThere(batch.alreadyThere) : null,
+      batch.setAside.length > 0 ? words.failed(batch.setAside.length) : null
+    );
+  }
   return batch.sentBytes >= batch.bytes ? words.publishing : words.uploading(batch);
 };
 

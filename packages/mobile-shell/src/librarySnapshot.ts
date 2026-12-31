@@ -10,7 +10,7 @@
  */
 import { assertLibraryCompatible, currentLibrarySupport, LibraryFormatTooNewError } from "@space/library-db-definition/compatibility";
 import { parseHomePartManifest } from "@space/library-db-definition/homePart";
-import { decodeCompressedFrame, isCompressedFrame, type DeflateCodec } from "@space/library-db-definition/payloadCompression";
+import { decodeCompressedFrameLater, type LaterDeflateCodec } from "@space/library-db-definition/payloadCompression";
 import { assertWholeLibraryImage, isLibraryHomePartImage } from "@space/library-db-definition/sqliteImage";
 import { decodeStorageHeader, STORAGE_HEADER_SIZE } from "@space/library-db-definition/storageFormat";
 
@@ -111,7 +111,7 @@ export type RemoteSnapshotDeps = {
   /** One storage object's bytes, through the storage tunnel, under the app's scope. */
   download: (objectKey: string) => Promise<Uint8Array>;
   decrypt: EnvelopeDecrypt;
-  inflate: DeflateCodec;
+  inflate: LaterDeflateCodec;
   supportedStorageFormatVersion: number;
   log?: (event: string, payload: Record<string, unknown>) => void;
 };
@@ -136,7 +136,7 @@ const openSealedDb = async (
     throw new Error("DECRYPT_FAILED");
   });
   return {
-    dbBytes: isCompressedFrame(plain) ? decodeCompressedFrame(plain, deps.inflate) : plain,
+    dbBytes: await decodeCompressedFrameLater(plain, deps.inflate),
     chunks: chunks.length,
     encryptedBytes: total,
   };

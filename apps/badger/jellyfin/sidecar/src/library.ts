@@ -216,7 +216,7 @@ export type IntegrationUnit = {
   versions: IntegrationVersion[];
   audioTracks: IntegrationAudio[];
   subtitleTracks: IntegrationSubtitle[];
-  skipMarkers: Array<{ type: "intro" | "credits"; startSeconds: number; endSeconds: number }>;
+  skipMarkers: Array<Pick<MediaSkipMarker, "type" | "startSeconds" | "endSeconds">>;
   resume: IntegrationResume | null;
 };
 

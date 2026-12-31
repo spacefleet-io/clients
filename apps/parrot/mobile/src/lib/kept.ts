@@ -12,6 +12,7 @@ import {
   ownedByParrotScope,
   parrotScopedId,
   parrotUnscopedId,
+  type ChunkedFile,
   type KeepCopyChoice,
   type KeepLibrary,
   type KeptKind,
@@ -41,6 +42,7 @@ import { followReportJob } from "@space/mobile-shell/report-job";
 import { fileForDownload, fileLayouts, readKeepLibrary } from "./library";
 import { activeViewingScope, onActiveScopeChanged } from "./activeProfile";
 import { parrotOfflineTrackIds, type OfflineManageRow } from "@space/shared/offlineManage";
+import { isRecognisableStoredKey } from "@space/shared/storedNames";
 
 const logger = scopeLogger("kept");
 const log = (line: string) => logger.info(line);
@@ -49,6 +51,12 @@ const KEPT_KEY = "parrot.kept";
 const APP_ID = "parrot";
 /** See the header: the native engine waits for Wi-Fi before any download. */
 const WIFI_ONLY = true;
+
+/** The phone's connection as it is now: work nobody asked for never spends mobile data. */
+export const phoneOnWifiOrCable = async (): Promise<boolean> => {
+  const { networkType } = await nativeGetStatus();
+  return networkType === "wifi" || networkType === "ethernet";
+};
 
 export const EMPTY_KEPT_STATUS: KeptStatus = Object.freeze({ entries: [], songs: [], downloading: false }) as KeptStatus;
 
@@ -87,8 +95,30 @@ const keptId = (kind: KeptKind, id: string) => (kind === "playlist" ? parrotScop
 const copyKey = (fileId: string, firstObjectKey: string) => `${fileId}#${firstObjectKey}`;
 
 /**
- * The engine's song copies whose file now has other objects than the ones fetched: converted to the split format since.
- * A copy handed over before copy keys only counts when its file is no longer stored whole.
+ * The objects a complete copy was fetched under, when its file was only moved to neutral names since (PRIV-SRV-07): the
+ * same pieces, so the copy still plays, read by those names. They are worked out from the first one, whose name ends in
+ * the piece's number (`chunk-00000`, `split-<attempt>-00000`). Null for any other copy, and for a song cut in place
+ * after PRIV-SRV-06: its pieces have random names, so its copy is fetched again.
+ */
+const namesBeforeMove = (item: DownloadItem, file: { sizeBytes: number; chunkCount: number }): string[] | null => {
+  const first = item.formatId.slice(item.id.length + 1);
+  if (item.status !== "completed" || !isRecognisableStoredKey(first) || !first.endsWith("-00000")) return null;
+  if (item.estimatedBytes !== file.sizeBytes || item.totalObjects !== file.chunkCount) return null;
+  return Array.from({ length: file.chunkCount }, (_, idx) => `${first.slice(0, -5)}${String(idx).padStart(5, "0")}`);
+};
+
+/** `file` as the phone holds it: a kept copy of a song moved since is read by the names it was fetched under. */
+export const keptLayout = (file: ChunkedFile): ChunkedFile => {
+  const item = native.items.find((candidate) => candidate.kind === "song" && candidate.id === file.id);
+  if (!item || item.formatId === copyKey(file.id, file.chunks[0]?.objectKey ?? "")) return file;
+  const names = namesBeforeMove(item, { sizeBytes: file.sizeBytes, chunkCount: file.chunks.length });
+  return names ? { ...file, chunks: file.chunks.map((chunk, idx) => ({ ...chunk, objectKey: names[idx]! })) } : file;
+};
+
+/**
+ * The engine's song copies whose file now has other pieces than the ones fetched: converted to the split format since,
+ * or moved while the copy was still being fetched. A copy handed over before copy keys names no object: it only stays
+ * while its file is stored whole under the names of that time.
  */
 const staleCopies = async (): Promise<string[]> => {
   const items = songItems().filter((item) => item.status !== "failed");
@@ -98,7 +128,11 @@ const staleCopies = async (): Promise<string[]> => {
     .filter((item) => {
       const layout = layouts.get(item.id);
       if (!layout) return false;
-      return item.formatId === item.id ? !layout.whole : item.formatId !== copyKey(item.id, layout.firstObjectKey);
+      if (item.formatId === item.id) return !layout.whole || !isRecognisableStoredKey(layout.firstObjectKey);
+      if (item.formatId === copyKey(item.id, layout.firstObjectKey)) return false;
+      // Fetched whole, and split since into as many bytes: the size does not tell the two apart.
+      const maybeCut = !layout.whole && layout.sizeBytes === layout.sourceSizeBytes && item.formatId.includes("/chunk-");
+      return maybeCut || !namesBeforeMove(item, layout);
     })
     .map((item) => item.id);
 };
@@ -137,11 +171,7 @@ const createKeeping = () =>
       // A failed download is not on the phone: the next run hands it to the engine again.
       fileIds: () => songItems().filter((item) => item.status !== "failed").map((item) => item.id),
       completeIds: () => songItems().filter((item) => item.status === "completed").map((item) => item.id),
-      mayDownload: async (byHand) => {
-        if (byHand) return true;
-        const { networkType } = await nativeGetStatus();
-        return networkType === "wifi" || networkType === "ethernet";
-      },
+      mayDownload: async (byHand) => byHand || (await phoneOnWifiOrCable()),
       keep: async (file, cancelled) => {
         if (cancelled()) return false;
         await enqueueSong(file);
@@ -189,8 +219,9 @@ export const startKeeping = async (authToken: string): Promise<void> => {
 /**
  * A library was opened (or saved): keeping reads it again and makes the phone match the kept list. A copy of a file
  * converted to the split format since it was fetched leaves first, so the loop fetches the new pieces like any kept song
- * (on Wi-Fi; until then the song streams). Checked at every load, it holds whoever converted the file and however the
- * app was stopped in between. Failed downloads no kept item holds any more are dropped from the engine too.
+ * (on Wi-Fi; until then the song streams); one of a file only moved stays (`keptLayout`). Checked at every load, it
+ * holds whoever converted the file and however the app was stopped in between. Failed downloads no kept item holds any
+ * more are dropped from the engine too.
  */
 export const keptLibraryLoaded = async (): Promise<void> => {
   const created = await ready();

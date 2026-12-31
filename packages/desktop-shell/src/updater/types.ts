@@ -26,23 +26,23 @@ export const UPDATER_CHANNELS = {
   event: "sf-updater-event",
 } as const;
 
-/** The 4-hour cadence of the automatic background check (REL-UPD-01). */
-export const AUTO_UPDATE_INTERVAL_MS = 4 * 60 * 60 * 1000;
+/** The 15-minute cadence of the automatic background check (REL-UPD-01, REL-UPD-08). */
+export const AUTO_UPDATE_INTERVAL_MS = 15 * 60 * 1000;
 
-/** REL-UPD-08: the first automatic check waits this long after launch, so it never competes with the app starting up. */
-export const AUTO_UPDATE_START_DELAY_MS = 30 * 1000;
-
-/**
- * REL-UPD-08: the computer woke up from sleep: check again when the last automatic check is at least this old, so a
- * laptop closed overnight learns of a release the moment it opens.
- */
-export const AUTO_UPDATE_MIN_GAP_MS = 30 * 60 * 1000;
+/** REL-UPD-08: the first automatic check runs right at launch so new versions are spotted immediately. */
+export const AUTO_UPDATE_START_DELAY_MS = 0;
 
 /**
- * REL-UPD-08: the window coming back to the front checks again only when the user was away from it (no window of the
- * app focused) at least this long.
+ * REL-UPD-08: minimum gap between automatic checks (periodic timer, wake from sleep, or window returning to the front)
+ * so rapid focus changes do not flood the update feed.
  */
-export const AUTO_UPDATE_FOCUS_GAP_MS = 60 * 60 * 1000;
+export const AUTO_UPDATE_MIN_GAP_MS = 5 * 60 * 1000;
+
+/**
+ * REL-UPD-08: the window coming back to the front checks again when the user was away from it (no window of the app
+ * focused) at least this long.
+ */
+export const AUTO_UPDATE_FOCUS_GAP_MS = 5 * 60 * 1000;
 
 /** REL-UPD-08: "Remind me later" hides the update modal for this version this long (or until the app restarts). */
 export const UPDATE_REMIND_LATER_MS = 24 * 60 * 60 * 1000;

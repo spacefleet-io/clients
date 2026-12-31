@@ -2,9 +2,7 @@
 // app's `send` prepares, seals and stores one file part by part, and `publish` then adds stored files to the library.
 // Every step is on disk before the next one starts, so a killed app or a network cut loses at most the part in flight.
 import { UPLOAD_RECHECK_AFTER_MS } from "@space/shared/storageLeftovers";
-import { classifyUploadError, type UploadFailure } from "./errors";
-
-export { classifyUploadError, type UploadFailure };
+import { classifyUploadError, type UploadFailure } from "@space/shared/uploadErrors";
 
 /** An import above this waits for Wi-Fi while the phone is on mobile data. */
 export const MOBILE_DATA_LIMIT_BYTES = 100_000_000;
@@ -37,6 +35,8 @@ export type UploadItem<Meta, Sent> = {
   partsAt: number | null;
   sentBytes: number;
   sent: Sent | null;
+  /** Done, with nothing added: the library had this file already. */
+  alreadyThere?: boolean;
   tries: number;
   error: string | null;
 };
@@ -48,6 +48,8 @@ export type UploadBatchSnapshot<Meta, Sent> = {
   createdAt: number;
   total: number;
   done: number;
+  /** How many of `done` added nothing, as the library had them already. */
+  alreadyThere: number;
   bytes: number;
   sentBytes: number;
   hold: UploadHold | null;
@@ -69,9 +71,13 @@ export type UploadSendContext = {
 
 export type UploadHandlers<Meta, Sent> = {
   send: (item: UploadItem<Meta, Sent>, context: UploadSendContext) => Promise<Sent>;
-  /** Adds sent files to the library. May run again for a file already added, so its ids must come from the content. */
-  publish: (items: (UploadItem<Meta, Sent> & { sent: Sent })[], signal: AbortSignal) => Promise<void>;
+  /**
+   * Adds sent files to the library. May run again for a file already added, so its ids must come from the content.
+   * `alreadyThere`: the ids of the items that added nothing, as the library had them before or a twin beside them added it.
+   */
+  publish: (items: (UploadItem<Meta, Sent> & { sent: Sent })[], signal: AbortSignal) => Promise<UploadPublished>;
 };
+export type UploadPublished = { alreadyThere: string[] };
 
 /** One small record per import and per file, each written whole or not at all. */
 export type UploadStore = {
@@ -157,14 +163,15 @@ export const createUploadQueue = <Meta, Sent>(options: UploadQueueOptions<Meta, 
   const snapshot = (): UploadSnapshot<Meta, Sent> => ({
     batches: [...batches.values()].map((batch) => {
       const all = itemsOf(batch);
-      const done = all.filter((item) => item.state === "done").length;
+      const done = all.filter((item) => item.state === "done");
       const setAside = all.filter((item) => item.state === "set-aside");
-      const ended = done + setAside.length === all.length;
+      const ended = done.length + setAside.length === all.length;
       return {
         id: batch.id,
         createdAt: batch.createdAt,
         total: all.length,
-        done,
+        done: done.length,
+        alreadyThere: done.filter((item) => item.alreadyThere).length,
         bytes: all.reduce((sum, item) => sum + item.bytes, 0),
         sentBytes: all.reduce((sum, item) => sum + (item.state === "done" || item.state === "sent" ? item.bytes : Math.min(item.sentBytes, item.bytes)), 0),
         hold: ended ? null : (hold ?? (connectionLost() ? "connection" : waitsForWifi(batch) && all.some((item) => item.state === "waiting") ? "wifi" : null)),
@@ -300,8 +307,9 @@ export const createUploadQueue = <Meta, Sent>(options: UploadQueueOptions<Meta, 
     const control = new AbortController();
     publishing = control;
     try {
-      await handlers.publish(group as (Item & { sent: Sent })[], control.signal);
+      const { alreadyThere } = await handlers.publish(group as (Item & { sent: Sent })[], control.signal);
       if (control.signal.aborted) return;
+      for (const item of group) item.alreadyThere = alreadyThere.includes(item.id);
       connectionWorked();
       await finish(group.filter((item) => items.has(item.id)));
     } catch (error) {

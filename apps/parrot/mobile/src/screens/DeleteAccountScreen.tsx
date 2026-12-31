@@ -9,18 +9,24 @@ import { MobileDeleteAccount } from "@space/mobile-shell/delete-account";
 import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
 import { useSession } from "../state/session";
 import { colors, spacing } from "../theme";
-import { PageBackButton, usePageTop } from "./pageBack";
+import { PageBackButton, usePageBottom, usePageTop } from "./pageBack";
 import type { RootStack } from "./routes";
 
 export const DeleteAccountScreen = ({ navigation }: NativeStackScreenProps<RootStack, "DeleteAccount">) => {
   const { t } = useTranslation();
   const { session, signOut } = useSession();
   const top = usePageTop();
+  const bottom = usePageBottom();
   // Pulling down refreshes the app, as on every page (PAR-REFRESH-01).
   const appRefreshScroll = useAppRefreshScroll();
   return (
     <>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={[styles.scroll, { paddingTop: top }]} keyboardShouldPersistTaps="handled" {...appRefreshScroll}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={[styles.scroll, { paddingTop: top, paddingBottom: spacing.xl + bottom }]}
+        keyboardShouldPersistTaps="handled"
+        {...appRefreshScroll}
+      >
         <Text style={styles.title} accessibilityRole="header">
           {t("deleteAccount.title")}
         </Text>
@@ -32,6 +38,6 @@ export const DeleteAccountScreen = ({ navigation }: NativeStackScreenProps<RootS
 };
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl, gap: spacing.lg },
+  scroll: { paddingHorizontal: spacing.lg, gap: spacing.lg },
   title: { color: colors.text, fontSize: 22, fontWeight: "800" },
 });

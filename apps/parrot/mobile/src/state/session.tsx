@@ -3,6 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { ShellAuthSession } from "@space/mobile-shell/services/auth";
 import type { AccountAccess } from "@space/shared/accountAccess";
 import { getApiBaseUrl, getLibraryMetaForLaunch, type LibraryMeta } from "@space/shared/api";
+import { isNetworkFailure } from "@space/shared/signInError";
 import { onReachable, reportRequestFailed, reportRequestOk } from "@space/mobile-media-proxy/reachability";
 import { decryptBase64ToBytes } from "@space/mobile-shell/libraryEnvelope";
 import { keptLibraryKeyIsStale, keptLibraryKeyVerdict } from "@space/mobile-shell/kept-library-key";
@@ -12,7 +13,7 @@ import { autoConvertOriginals, autoFetchAlbumCovers, autoFetchArtistPictures, au
 import { albumCoversWaiting, artistPicturesWaiting } from "../lib/picturesWaiting";
 import { aboveTicketFloor, lookupClient, startLookup, stopLookup } from "../lib/lookup";
 import { loadPhoneGenreCatalog, resetPhoneGenreIndex } from "../lib/genres";
-import { clearKeeping, keptFilesConverted, keptLibraryLoaded, startKeeping } from "../lib/kept";
+import { clearKeeping, keptFilesConverted, keptLibraryLoaded, phoneOnWifiOrCable, startKeeping } from "../lib/kept";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import type { ParrotPlaylistEdit } from "@space/parrot-core";
 import { libraryOpenOutcome } from "../lib/libraryOpen";
@@ -264,15 +265,18 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
   };
 
   // The split-originals conversion (PAR-FMT-01): once the library is loaded, the songs stored whole are cut into the
-  // split format in the background; a pass cut short carries on at the next load.
+  // split format in the background, and those stored under recognisable names are moved (PRIV-SRV-07); a pass cut short
+  // carries on at the next load.
   const convertOriginals = useRef<AbortController | null>(null);
-  const startConvertOriginals = useCallback(() => {
+  const startConvertOriginals = useCallback((split: boolean) => {
     if (convertOriginals.current) return;
     const stop = new AbortController();
     convertOriginals.current = stop;
     log.info("convert_originals.start", {});
     autoConvertOriginals({
       signal: stop.signal,
+      split,
+      onWifi: phoneOnWifiOrCable,
       converted: (fileIds) => {
         void keptFilesConverted(fileIds).catch((error: unknown) =>
           log.warn("convert_originals.kept_refresh_failed", { message: error instanceof Error ? error.message : String(error) })
@@ -382,7 +386,9 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
       };
       const failed = async (error: unknown) => {
         const outcome = libraryOpenOutcome(error);
-        log.warn("library.open_failed", { message: errorMessage(error), outcome, copyOpen: libraryOpened.current });
+        // Never reached the server (the device's network): info, not a reported warning (REL-LOG-06); the library
+        // opens by itself once the server is reachable.
+        log[isNetworkFailure(error) ? "info" : "warn"]("library.open_failed", { message: errorMessage(error), outcome, copyOpen: libraryOpened.current });
         if (outcome === "sessionRejected") {
           // A Try again can never work with a token the server refused: back to sign-in, saying why.
           await rejectSession();
@@ -461,8 +467,8 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
       startCopyChanges();
       startLeftoverCleanup();
       // PAR-FMT-01: only a library in the split format gets its songs stored whole converted.
-      log.info("convert_originals.gate", { splitOriginals: meta.splitOriginals ?? null });
-      if (meta.splitOriginals === true) startConvertOriginals();
+      log.info("convert_originals.gate", { splitOriginals: meta.splitOriginals ?? null, moveStoredNames: meta.moveStoredNames ?? null });
+      if (meta.splitOriginals === true || meta.moveStoredNames === true) startConvertOriginals(meta.splitOriginals === true);
       // The catalog's genre list (PAR-GENRE-01, PAR-LIB-07): tidies the genres and builds the Genres tab once in.
       void loadPhoneGenreCatalog().catch((error: unknown) => log.warn("genres.load_failed", { message: errorMessage(error) }));
     },

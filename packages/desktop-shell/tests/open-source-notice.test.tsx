@@ -33,4 +33,9 @@ describe("OpenSourceNotice", () => {
     expect(html).toContain('target="_blank"');
     expect(PUBLIC_CLIENT_REPO_URL).toBe("https://github.com/spacefleet-io/clients");
   });
+
+  it("credits the speech recogniser in Dodo, the only app that holds one", () => {
+    const shown = (product: "badger" | "parrot" | "dodo") => renderToStaticMarkup(<OpenSourceNotice language="en" product={product} />).includes("whisper.cpp");
+    expect({ badger: shown("badger"), parrot: shown("parrot"), dodo: shown("dodo") }).toEqual({ badger: false, parrot: false, dodo: true });
+  });
 });

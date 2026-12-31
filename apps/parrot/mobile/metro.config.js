@@ -3,6 +3,7 @@ const path = require('path');
 // The Google-free Android build (SF_FOSS=1, PLAT-MOBILE-06): the pairing screen's QR scanner is left out.
 // Outside it (Play, iOS), @space/mobile-self-update resolves to its stand-in (REL-UPD-06).
 const { withFossStubs, withSelfUpdate } = require('@space/mobile-shell/foss');
+const { withNativeBase64 } = require('@space/mobile-shell/native-base64');
 
 const repoRoot = path.resolve(__dirname, '../../..');
 const bunModules = path.resolve(repoRoot, 'node_modules/.bun');
@@ -56,7 +57,7 @@ const config = {
     extraNodeModules: Object.fromEntries(
       Object.entries(workspacePackages).map(([name, dir]) => [name, path.resolve(repoRoot, dir)])
     ),
-    resolveRequest: withSelfUpdate(withFossStubs((context, moduleName, platform) => {
+    resolveRequest: withSelfUpdate(withFossStubs(withNativeBase64((context, moduleName, platform) => {
       // Shared packages import Node's crypto; on the phone it is react-native-quick-crypto.
       if (moduleName === 'node:crypto' || moduleName === 'crypto') {
         return context.resolveRequest(context, 'react-native-quick-crypto', platform);
@@ -67,7 +68,7 @@ const config = {
         return context.resolveRequest({ ...context, originModulePath: path.join(__dirname, 'index.js') }, moduleName, platform);
       }
       return context.resolveRequest(context, moduleName, platform);
-    })),
+    }))),
     nodeModulesPaths: [path.resolve(__dirname, 'node_modules'), path.resolve(repoRoot, 'node_modules')],
   },
   // The inlined PARROT_API_BASE_URL, PARROT_METADATA_TICKETS, EXPO_PUBLIC_METADATA_URL, SF_DEV_TICKET_KEY and SF_SIMULATOR_BUILD

@@ -363,6 +363,8 @@ export type ParrotLibraryToolbarProps = {
   tab: ParrotLibraryTab;
   onTab: (tab: ParrotLibraryTab) => void;
   counts: LibraryCount[];
+  /** Of the app, for the counts' numbers. */
+  language: string;
   prefs: ParrotLibraryTabPrefs;
   onPrefs: (next: ParrotLibraryTabPrefs) => void;
   /** What the Genre and Decade filters offer on this tab; a filter with nothing to offer is left out unless it is on. */
@@ -626,6 +628,7 @@ export function ParrotLibraryToolbar({
   tab,
   onTab,
   counts,
+  language,
   prefs,
   onPrefs,
   genres,
@@ -671,6 +674,7 @@ export function ParrotLibraryToolbar({
       className={className}
       logTag="parrot-library"
       counts={counts}
+      language={language}
       switcher={
         <LibrarySegmented<ParrotLibraryTab | "genres">
           ariaLabel={labels.tabsLabel}

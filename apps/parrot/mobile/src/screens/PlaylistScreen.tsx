@@ -37,7 +37,7 @@ import { SongListRow, songKeptMark, songRowLinks, songRowNames } from "./SongLis
 import { KeptLine, useKept, useOfflineReach } from "./kept";
 import { Body, ErrorText, PageTitle } from "./ui";
 import { LibraryFilterSheet, libraryFilterOptions } from "./LibraryFilterSheet";
-import { PageBackButton, usePageTop } from "./pageBack";
+import { PageBackButton, usePageBottom, usePageTop } from "./pageBack";
 import { ParrotSky } from "./sky";
 import { SongSortSheet, usePageSongSort } from "./SongSortSheet";
 import { fixedRowHeight, useFixedRowLayout } from "./listLayout";
@@ -64,6 +64,7 @@ export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<Roo
   const skyScroll = useAppRefreshScroll();
   // The title row brings its own top padding.
   const top = usePageTop() - spacing.md;
+  const bottom = usePageBottom();
   // A playlist can hold the whole library: one height for every row lets the list draw only those near the screen (PAR-PERF-01).
   const { fontScale } = useWindowDimensions();
   const rowHeight = fixedRowHeight({ picture: 40, padY: spacing.md, fontSizes: [16, 13], fontScale });
@@ -116,7 +117,7 @@ export const PlaylistScreen = ({ route, navigation }: NativeStackScreenProps<Roo
       {/* UX-CRASH-02: deleted on another device, it leaves the playlists the editor lists; "Liked songs" never does. */}
       {liked ? null : <PlaylistGoneBack listed={saved !== undefined} stored={stored.error ? null : (stored.data ?? null)} />}
       <FlatList
-        contentContainerStyle={[styles.list, { paddingTop: top }]}
+        contentContainerStyle={[styles.list, { paddingTop: top, paddingBottom: spacing.xl + bottom }]}
         data={list}
         keyExtractor={(song, index) => `${song.id}:${index}`}
         {...rows}
@@ -257,4 +258,4 @@ const SmartPlaylistSheets = ({
 };
 
 // No `gap`: rows sit apart by the long list's separator (listLayout.tsx).
-const styles = StyleSheet.create({ list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl }, header: { paddingBottom: spacing.xs } });
+const styles = StyleSheet.create({ list: { paddingHorizontal: spacing.lg }, header: { paddingBottom: spacing.xs } });

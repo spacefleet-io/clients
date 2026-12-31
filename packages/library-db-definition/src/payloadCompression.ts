@@ -55,6 +55,13 @@ export type DeflateCodec = {
   inflateRaw(bytes: Uint8Array): Uint8Array;
 };
 
+/** Raw DEFLATE that may answer later: a phone compresses its whole library in native code, off the JavaScript thread. */
+export type LaterDeflateCodec = {
+  /** Compress at `COMPRESSION_LEVEL`. */
+  deflateRaw(bytes: Uint8Array): Uint8Array | Promise<Uint8Array>;
+  inflateRaw(bytes: Uint8Array): Uint8Array | Promise<Uint8Array>;
+};
+
 export class CompressedFrameError extends Error {
   constructor(code: string) {
     super(code);
@@ -68,9 +75,7 @@ export const isCompressedFrame = (bytes: Uint8Array): boolean =>
   bytes[0] === COMPRESSED_FRAME_SENTINEL &&
   bytes[1] === COMPRESSED_FRAME_MARKER;
 
-/** Wrap `plain` in a compressed frame (always compresses). */
-export const encodeCompressedFrame = (plain: Uint8Array, codec: DeflateCodec): Uint8Array => {
-  const deflated = codec.deflateRaw(plain);
+const frameOf = (deflated: Uint8Array): Uint8Array => {
   const framed = new Uint8Array(COMPRESSED_FRAME_HEADER_SIZE + deflated.length);
   framed[0] = COMPRESSED_FRAME_SENTINEL;
   framed[1] = COMPRESSED_FRAME_MARKER;
@@ -79,6 +84,20 @@ export const encodeCompressedFrame = (plain: Uint8Array, codec: DeflateCodec): U
   return framed;
 };
 
+/** The DEFLATE stream inside a compressed frame; throws for a frame whose codec this build does not know. */
+const deflatedOf = (frame: Uint8Array): Uint8Array => {
+  const codecId = frame[2];
+  if (codecId !== COMPRESSION_CODEC.deflateRaw) throw new CompressedFrameError(`unknown_compression_codec:${codecId}`);
+  return frame.subarray(COMPRESSED_FRAME_HEADER_SIZE);
+};
+
+/** Wrap `plain` in a compressed frame (always compresses). */
+export const encodeCompressedFrame = (plain: Uint8Array, codec: DeflateCodec): Uint8Array => frameOf(codec.deflateRaw(plain));
+
+/** `encodeCompressedFrame` for a codec that may answer later. */
+export const encodeCompressedFrameLater = async (plain: Uint8Array, codec: LaterDeflateCodec): Promise<Uint8Array> =>
+  frameOf(await codec.deflateRaw(plain));
+
 /**
  * Plain bytes of a stored payload: inflates a compressed frame, and returns a
  * v1 (never compressed) payload untouched. Throws `CompressedFrameError` for a
@@ -86,12 +105,20 @@ export const encodeCompressedFrame = (plain: Uint8Array, codec: DeflateCodec): U
  */
 export const decodeCompressedFrame = (bytes: Uint8Array, codec: DeflateCodec): Uint8Array => {
   if (!isCompressedFrame(bytes)) return bytes;
-  const codecId = bytes[2];
-  if (codecId !== COMPRESSION_CODEC.deflateRaw) {
-    throw new CompressedFrameError(`unknown_compression_codec:${codecId}`);
-  }
+  const deflated = deflatedOf(bytes);
   try {
-    return codec.inflateRaw(bytes.subarray(COMPRESSED_FRAME_HEADER_SIZE));
+    return codec.inflateRaw(deflated);
+  } catch {
+    throw new CompressedFrameError("corrupt_compressed_frame");
+  }
+};
+
+/** `decodeCompressedFrame` for a codec that may answer later. */
+export const decodeCompressedFrameLater = async (bytes: Uint8Array, codec: LaterDeflateCodec): Promise<Uint8Array> => {
+  if (!isCompressedFrame(bytes)) return bytes;
+  const deflated = deflatedOf(bytes);
+  try {
+    return await codec.inflateRaw(deflated);
   } catch {
     throw new CompressedFrameError("corrupt_compressed_frame");
   }

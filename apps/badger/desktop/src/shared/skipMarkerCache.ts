@@ -1,21 +1,19 @@
-// v2 invalidates v1 because the v1 cache was poisoned by an earlier build
-// that pointed at a fictional v2/media endpoint and recorded false "miss"
-// entries that suppressed every subsequent lazy re-fetch on playback. Bumping
-// the kind orphans the v1 rows (harmless) and forces a fresh fetch via v3.
-export const EXTERNAL_SKIP_MARKER_FETCH_KIND = "external-skip-markers-v2";
-
+import { isSkipMarkerKind, type SkipMarkerKind } from "@space/shared/skipMarkers";
 import {
   LEGACY_SKIP_MARKER_PROVIDERS,
   LEGACY_SKIP_MARKER_SOURCE_PREFIX,
   readLegacyShowCatalogId,
 } from "./legacyFormat";
 
+// v3 answers hold every segment, recap and preview included, measured on the
+// file's own length. v2 rows held at most one intro and one credits, so the
+// new kind leaves them behind (harmless) and each episode is asked once more.
+// Released desktops keep reading v2 rows and never see kinds they reject.
+export const EXTERNAL_SKIP_MARKER_FETCH_KIND = "external-skip-markers-v3";
+
 // The provider tag fresh payloads carry. Older payloads carry the tags in
-// `legacyFormat.ts`; every tag is ACCEPTED on read so already-cached rows stay
-// valid — no forced re-fetch storm against the metadata service — while new
-// payloads get this tag and the cache self-heals over time. Do NOT drop the
-// legacy tags: that would invalidate every cached marker. (The cache *key* is
-// the `kind` const above, which is unchanged.)
+// `legacyFormat.ts` and are still accepted on read. (The cache *key* is the
+// `kind` const above.)
 export const SKIP_MARKER_PROVIDER = "metadata-v1";
 export type SkipMarkerProvider = string;
 
@@ -35,20 +33,20 @@ export type ExternalSkipMarkerFetchPayload = {
   provider: SkipMarkerProvider;
   status: ExternalSkipMarkerFetchStatus;
   fetchedAt: string;
-  markerTypes?: Array<"intro" | "credits">;
+  markerTypes?: SkipMarkerKind[];
 };
 
 export type ExternalSkipMarkerCoverageEntry = {
   seasonNumber: number;
   episodeNumber: number;
   status: ExternalSkipMarkerFetchStatus;
-  markerTypes?: Array<"intro" | "credits">;
+  markerTypes?: SkipMarkerKind[];
 };
 
 export type ExternalSkipMarkerFetchResult = {
   fetchedAt: string;
   markers: Array<{
-    type: "intro" | "credits";
+    type: SkipMarkerKind;
     startSeconds: number;
     endSeconds: number | null;
     extendsToEof: boolean;
@@ -77,7 +75,7 @@ export const isExternalSkipMarkerFetchPayload = (value: unknown): value is Exter
   if (record.status !== "hit" && record.status !== "miss" && record.status !== "pending_detail") return false;
   if (typeof record.fetchedAt !== "string" || record.fetchedAt.length === 0) return false;
   if (!Array.isArray(record.markerTypes) && typeof record.markerTypes !== "undefined") return false;
-  if (Array.isArray(record.markerTypes) && record.markerTypes.some((item) => item !== "intro" && item !== "credits")) {
+  if (Array.isArray(record.markerTypes) && !record.markerTypes.every(isSkipMarkerKind)) {
     return false;
   }
   return true;
@@ -95,14 +93,12 @@ export const isExternalSkipMarkerFetchPayload = (value: unknown): value is Exter
 // Stored in `media_skip_analysis` with `kind = EXTERNAL_SKIP_MARKER_SHOW_KIND`
 // and `episode_id = null` (one row per show, refreshed on every TV ingest).
 //
-// v2 invalidates v1 because the v1 cache was poisoned by an earlier build
-// that pointed at a fictional v2/media endpoint and recorded false "miss"
-// entries that suppressed every subsequent re-fetch. Bumping the kind
-// orphans the v1 rows (harmless) and forces a fresh fetch via the real v3.
-export const EXTERNAL_SKIP_MARKER_SHOW_KIND = "external-skip-markers-show-v2";
+// v3 for the same reason as EXTERNAL_SKIP_MARKER_FETCH_KIND. The runtime
+// mirrors this value (apps/runtime/src/modules/badgerLibraryDb.ts).
+export const EXTERNAL_SKIP_MARKER_SHOW_KIND = "external-skip-markers-show-v3";
 
 export type ShowSkipMarker = {
-  type: "intro" | "credits";
+  type: SkipMarkerKind;
   startSeconds: number;
   endSeconds: number;
   source: string;

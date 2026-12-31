@@ -10,7 +10,15 @@
 
 import { z } from "zod";
 
+/** The kinds detection finds and a user can set. */
 export type SkipKind = "intro" | "credits";
+
+/** Every kind an episode can have times for. Recaps and previews only come from the metadata service (PLAY-SKIP-12). */
+export const SKIP_MARKER_KINDS = ["intro", "recap", "credits", "preview"] as const;
+export type SkipMarkerKind = (typeof SKIP_MARKER_KINDS)[number];
+
+export const isSkipMarkerKind = (value: unknown): value is SkipMarkerKind =>
+  (SKIP_MARKER_KINDS as readonly unknown[]).includes(value);
 
 /** The user set the times (player "Change … times", "Intro ends here", "Credits start here"). */
 export const SKIP_SOURCE_USER = "user";
@@ -83,23 +91,31 @@ export const skipSourceRank = (source: string): number => {
   return 2;
 };
 
-export type SkipMarkerWrite = SkipSpan & { type: SkipKind; source: string; confidence?: number | null };
+export type SkipMarkerWrite = SkipSpan & { type: SkipMarkerKind; source: string; confidence?: number | null };
 
 /**
- * One marker per kind for an episode: `incoming` replaces an existing marker of its kind unless the existing one
- * ranks higher (`skipSourceRank`). A user's times are never replaced by detection or by the metadata service.
+ * The markers of an episode, kind by kind: the best-ranked source (`skipSourceRank`) keeps its whole set of a kind (an
+ * episode can have several intros), and `incoming` replaces a set it ranks equal to or above. A user's times are never
+ * replaced by detection or by the metadata service.
  */
 export const mergeSkipMarkersByPriority = <T extends SkipMarkerWrite>(existing: T[], incoming: T[]): T[] => {
-  const byType = new Map<SkipKind, T>();
-  for (const marker of existing) {
-    const held = byType.get(marker.type);
-    if (!held || skipSourceRank(marker.source) > skipSourceRank(held.source)) byType.set(marker.type, marker);
-  }
-  for (const marker of incoming) {
-    const held = byType.get(marker.type);
-    if (!held || skipSourceRank(marker.source) >= skipSourceRank(held.source)) byType.set(marker.type, marker);
-  }
-  return [...byType.values()].sort((a, b) => a.startSeconds - b.startSeconds);
+  const bestSet = (markers: T[], kind: SkipMarkerKind): { rank: number; set: T[] } => {
+    const ofKind = markers.filter((marker) => marker.type === kind);
+    const rank = Math.max(0, ...ofKind.map((marker) => skipSourceRank(marker.source)));
+    return { rank, set: ofKind.filter((marker) => skipSourceRank(marker.source) === rank) };
+  };
+  return SKIP_MARKER_KINDS.flatMap((kind) => {
+    const held = bestSet(existing, kind);
+    const next = bestSet(incoming, kind);
+    return next.set.length > 0 && next.rank >= held.rank ? next.set : held.set;
+  }).sort((a, b) => a.startSeconds - b.startSeconds);
+};
+
+/** The marker of a set a span is about: the one closest to it (an episode can have several intros). */
+export const nearestSkipMarker = <T extends SkipSpan>(markers: T[], span: SkipSpan): T | null => {
+  const distance = (marker: T) =>
+    Math.abs(marker.startSeconds - span.startSeconds) + Math.abs(marker.endSeconds - span.endSeconds);
+  return markers.reduce<T | null>((best, marker) => (best && distance(best) <= distance(marker) ? best : marker), null);
 };
 
 export type SkipFixEpisode = {

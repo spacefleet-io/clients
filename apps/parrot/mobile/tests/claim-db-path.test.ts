@@ -44,6 +44,7 @@ const state = vi.hoisted(() => ({
 }));
 const log = (step: string, detail: unknown) => console.info(`[PARROT-MOBILE-CLAIM-DB-PATH-001] ${step}`, JSON.stringify(detail));
 
+vi.mock("@space/mobile-upload/deflate", async () => ({ nativeDeflateCodec: (await import("@space/mobile-shell/libraryOps")).fflateCodec }));
 vi.mock("react-native-quick-crypto", async () => ({ default: await vi.importActual("node:crypto") }));
 vi.mock("react-native", () => ({
   Image: { getSize: async () => ({ width: 0, height: 0 }) },

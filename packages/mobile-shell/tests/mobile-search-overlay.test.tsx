@@ -44,6 +44,7 @@ vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ t
 vi.mock("lucide-react-native", () => ({ Search: "Icon:Search", X: "Icon:X" }));
 vi.mock("../src/keyboard", () => ({ useKeyboardInset: () => 300 }));
 vi.mock("../src/theme", () => ({
+  UNAVAILABLE_LOOK: { opacity: 0.35 },
   useMobileShellTheme: () => ({
     colors: { accent: "#40dd8f", text: "#fff", textMuted: "#b6bace", textDim: "#555", surface: "#111", surfaceRaised: "#222", border: "#333" },
     radius: { lg: 16 },
@@ -67,6 +68,7 @@ type Song = { id: string; title: string; artist: string };
 const artists = ["Linnet", "Nova", "Bérénice"];
 const songs: Song[] = [
   { id: "s-lp", title: "Linnet Park", artist: "Nova" },
+  { id: "s-away", title: "Faraway Tide", artist: "Nova" },
   ...Array.from({ length: 8 }, (_, i) => ({ id: `s-park-${i}`, title: `Park Song ${i + 1}`, artist: "Linnet" })),
 ];
 type Item = { kind: "artist"; name: string } | { kind: "song"; song: Song };
@@ -92,22 +94,23 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const render = async (visible = true) => {
+const card = (visible: boolean) => (
+  <MobileSearchOverlay<Item>
+    visible={visible}
+    onClose={() => events.push("close")}
+    strings={strings}
+    groups={groups}
+    describe={(item) =>
+      item.kind === "artist"
+        ? { key: item.name, title: item.name }
+        : { key: item.song.id, title: item.song.title, subtitle: item.song.artist, unavailable: item.song.id === "s-away", onLongPress: () => events.push(`hold:${item.song.id}`) }
+    }
+    onSelect={(item, group) => events.push(`select:${group}:${item.kind === "artist" ? item.name : item.song.id}`)}
+  />
+);
+const render = async () => {
   await act(async () => {
-    renderer = create(
-      <MobileSearchOverlay<Item>
-        visible={visible}
-        onClose={() => events.push("close")}
-        strings={strings}
-        groups={groups}
-        describe={(item) =>
-          item.kind === "artist"
-            ? { key: item.name, title: item.name }
-            : { key: item.song.id, title: item.song.title, subtitle: item.song.artist, onLongPress: () => events.push(`hold:${item.song.id}`) }
-        }
-        onSelect={(item, group) => events.push(`select:${group}:${item.kind === "artist" ? item.name : item.song.id}`)}
-      />
-    );
+    renderer = create(card(true));
   });
   return renderer!;
 };
@@ -201,6 +204,24 @@ describe("MobileSearchOverlay (UX-PHONE-12)", () => {
     expect(events).toEqual(["close", "select:artists:Nova", "close", "close"]);
   });
 
+  // @bugfix @regression-proof (#9054): on the iPhone the words of the last search were still there after a result was
+  // opened. The field can send its text once more while the card goes away, after the card has emptied it.
+  it("opens empty, also when the field sent its words again while the last card closed", async () => {
+    const tree = await render();
+    await type(tree, "nova");
+    await act(async () => tree.update(card(false)));
+    await type(tree, "nova");
+    await act(async () => tree.update(card(true)));
+    const value: unknown = byId(tree, "search-overlay-input")[0]!.props.value;
+    log("reopened", { value, groups: testIds(tree, "search-group-") });
+    expect(value).toBe("");
+    expect(testIds(tree, "search-group-")).toEqual([]);
+    expect(textOf(byId(tree, "search-overlay-message")[0]!)).toBe(strings.hint);
+    await type(tree, "linnet");
+    expect(byId(tree, "search-overlay-input")[0]!.props.value).toBe("linnet");
+    expect(testIds(tree, "search-group-")).toEqual(["search-group-artists", "search-group-songs"]);
+  });
+
   // @req PAR-CARD-02[parrot]: a song result held down opens the song's sheet (with Add to queue); results without a
   // hold action (artists here) only open on a tap.
   it("a held result with a hold action closes the card and runs it; one without has none", async () => {
@@ -214,5 +235,21 @@ describe("MobileSearchOverlay (UX-PHONE-12)", () => {
     await act(async () => song.props.onLongPress());
     log("events", events);
     expect(events).toEqual(["close", "hold:s-lp"]);
+  });
+
+  // @bugfix @regression-proof (#9064) @req OFFL-PLAY-03[badger-mobile] PAR-OFFL-04[parrot] DODO-OFFL-03[dodo]: offline,
+  // a result that is not on the phone opened its page or tried to play.
+  it("an unavailable result is greyed out and a tap does nothing; holding it still works", async () => {
+    const tree = await render();
+    await type(tree, "faraway tide");
+    const away = byId(tree, "search-result-songs-0")[0]!;
+    log("unavailable", { label: away.props.accessibilityLabel, state: away.props.accessibilityState });
+    expect(away.props.accessibilityLabel).toBe("Faraway Tide, Nova");
+    expect(away.props.accessibilityState).toEqual({ disabled: true });
+    expect([away.props.style].flat(3)).toContainEqual({ opacity: 0.35 });
+    await act(async () => away.props.onPress?.());
+    expect(events).toEqual([]);
+    await act(async () => away.props.onLongPress());
+    expect(events).toEqual(["close", "hold:s-away"]);
   });
 });

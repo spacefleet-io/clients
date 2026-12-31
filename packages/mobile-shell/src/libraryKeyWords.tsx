@@ -73,13 +73,19 @@ const boxState = (text: string, typing: boolean, list: LibraryKeyWordList | null
   return state;
 };
 
-/** The text the boxes stand for (their words in order, or the old base64 key) and how it reads. */
+/**
+ * The text the boxes stand for (their words in order, or the old base64 key) and how it reads. An unknown word's
+ * `position` is the number of its box, also when boxes before it are empty.
+ */
 export const libraryKeyBoxesText = (boxes: readonly string[]): { text: string; read: LibraryKeyInput } => {
   const text = boxes
     .map((box) => box.trim())
     .filter(Boolean)
     .join(" ");
-  return { text, read: readLibraryKeyInput(text) };
+  const read = readLibraryKeyInput(text);
+  if (read.status !== "unknownWord") return { text, read };
+  const boxOfWord = boxes.flatMap((box, i) => (box.trim() ? box.trim().split(/\s+/).map(() => i + 1) : []));
+  return { text, read: { ...read, position: boxOfWord[read.position - 1] ?? read.position } };
 };
 
 /**

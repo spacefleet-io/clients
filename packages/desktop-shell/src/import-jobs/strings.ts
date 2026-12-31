@@ -38,6 +38,8 @@ const EN = {
   "jobs.status.cancelled": "Cancelled",
   "jobs.status.review": "Ready to review",
   "jobs.status.uploading": "Uploading",
+  "jobs.status.paused": "Paused",
+  "import.waitingConnection": "Waiting for a connection…",
   "jobs.status.scanning": "Identifying",
 };
 
@@ -78,6 +80,8 @@ const TABLES: Record<ClientUiLanguage, Record<TableKey, string>> = {
     "jobs.status.cancelled": "Annulé",
     "jobs.status.review": "Prêt à vérifier",
     "jobs.status.uploading": "Transfert",
+    "jobs.status.paused": "En pause",
+    "import.waitingConnection": "En attente d’une connexion…",
     "jobs.status.scanning": "Identification",
   },
   nl: {
@@ -113,6 +117,8 @@ const TABLES: Record<ClientUiLanguage, Record<TableKey, string>> = {
     "jobs.status.cancelled": "Geannuleerd",
     "jobs.status.review": "Klaar om na te kijken",
     "jobs.status.uploading": "Uploaden",
+    "jobs.status.paused": "Gepauzeerd",
+    "import.waitingConnection": "Wacht op een verbinding…",
     "jobs.status.scanning": "Herkennen",
   },
   de: {
@@ -148,6 +154,8 @@ const TABLES: Record<ClientUiLanguage, Record<TableKey, string>> = {
     "jobs.status.cancelled": "Abgebrochen",
     "jobs.status.review": "Bereit zur Prüfung",
     "jobs.status.uploading": "Wird hochgeladen",
+    "jobs.status.paused": "Pausiert",
+    "import.waitingConnection": "Wartet auf eine Verbindung…",
     "jobs.status.scanning": "Wird erkannt",
   },
   es: {
@@ -183,6 +191,8 @@ const TABLES: Record<ClientUiLanguage, Record<TableKey, string>> = {
     "jobs.status.cancelled": "Cancelada",
     "jobs.status.review": "Lista para revisar",
     "jobs.status.uploading": "Subiendo",
+    "jobs.status.paused": "En pausa",
+    "import.waitingConnection": "Esperando conexión…",
     "jobs.status.scanning": "Identificando",
   },
 };

@@ -121,7 +121,7 @@ vi.mock("../src/screens/SongSortSheet", () => ({
   SongSortSheet: "SongSortSheet",
   usePageSongSort: () => ({ order: null, songFields: [], sort: <T,>(items: readonly T[]) => [...items] }),
 }));
-vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", usePageTop: () => 120 }));
+vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", usePageTop: () => 120, usePageBottom: () => 0 }));
 vi.mock("../src/state/session", () => ({ useSession: () => ({ library: { status: "ready", error: null, version: 3 } }) }));
 vi.mock("../src/state/manage", () => ({ useManage: () => ({ edit: () => undefined, remove: () => undefined }) }));
 vi.mock("@space/mobile-shell/components", () => ({ MobileIconButton: "MobileIconButton" }));

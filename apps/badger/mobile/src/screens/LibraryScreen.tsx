@@ -272,6 +272,7 @@ export const LibraryScreen = memo(({ active, scopeRequest }: LibraryScreenProps)
         <MobileLibraryHeader
           switcher={switcher}
           counts={counts}
+          language={i18n.language}
           filterCount={activeFilterCount}
           onOpenFilter={openFilter}
           onOpenSort={() => setSheet("sort")}
@@ -318,6 +319,7 @@ export const LibraryScreen = memo(({ active, scopeRequest }: LibraryScreenProps)
                 onChange={(genres) => setDraftFilters({ genres })}
                 searchPlaceholder={t("library.filters.genres.search")}
                 emptyText={t("library.filters.genres.empty")}
+                language={i18n.language}
                 moreLabel={more}
                 testID="library-genres-picker"
               />
@@ -331,6 +333,7 @@ export const LibraryScreen = memo(({ active, scopeRequest }: LibraryScreenProps)
                 onChange={(actors) => setDraftFilters({ actors })}
                 searchPlaceholder={t("library.filters.actors.search")}
                 emptyText={t("library.filters.actors.empty")}
+                language={i18n.language}
                 moreLabel={more}
                 testID="library-actors-picker"
               />
@@ -344,6 +347,7 @@ export const LibraryScreen = memo(({ active, scopeRequest }: LibraryScreenProps)
                 onChange={(next) => setDraft((current) => ({ ...current, facets: { ...current.facets, [facet]: next } }))}
                 searchPlaceholder={t(`library.filters.${facet}.search`)}
                 emptyText={t(`library.filters.${facet}.empty`)}
+                language={i18n.language}
                 moreLabel={more}
                 testID={`library-${facet}-picker`}
               />

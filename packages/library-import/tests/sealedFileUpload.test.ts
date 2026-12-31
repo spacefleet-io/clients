@@ -1,6 +1,8 @@
 /**
  * @test-id LIBRARY-IMPORT-SEALED-UPLOAD-001
  * @req PAR-UP-02[parrot]
+ * @req INGS-RESUME-01[parrot]
+ * @req INGS-RESUME-01[dodo]
  * @level unit
  * @why Chunks recorded out of order, or an upload that goes on after a cancel or a failure, leave a file nobody can
  *      read or bytes nobody asked for in the user's storage.
@@ -8,6 +10,7 @@
  */
 import { expect, test } from "bun:test";
 import { decryptMediaObject } from "@space/media-crypto";
+import { createConnectionHold } from "../src/connection";
 import { cutIntoPieces, uploadSealedFile, type SealedFileUpload } from "../src/sealedFileUpload";
 
 const libraryKey = Buffer.alloc(32, 7);
@@ -80,4 +83,19 @@ test("a cancel stops the file, even when its last chunks were already in flight"
     { signal: cancel.signal }
   );
   await expect(upload).rejects.toThrow("stopped by the user");
+});
+
+test("a chunk the connection drops goes up again under its own name, and the file is whole", async () => {
+  const tries = new Map<string, number>();
+  const hold = createConnectionHold({ log: () => {}, onChange: () => {}, wait: async () => {} });
+  const chunks = await uploadOf(
+    async (key) => {
+      tries.set(key, (tries.get(key) ?? 0) + 1);
+      if (key.endsWith("/3") && tries.get(key)! < 9) throw new Error("fetch failed");
+      return key;
+    },
+    { hold }
+  );
+  expect(chunks.map((chunk) => chunk.objectKey)).toEqual(Array.from({ length: 11 }, (_, idx) => `file/${idx}`));
+  expect([...tries.values()].reduce((sum, n) => sum + n, 0)).toBe(11 + 8);
 });

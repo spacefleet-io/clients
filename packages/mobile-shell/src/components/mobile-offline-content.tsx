@@ -10,6 +10,7 @@
  */
 import React, { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowLeft, ChevronDown, ChevronRight, Trash2 } from "lucide-react-native";
 import type { OfflineManageList, OfflineManageRow } from "@space/shared/offlineManage";
 import { formatLocalizedStorage } from "@space/shared/format";
@@ -62,6 +63,7 @@ export const MobileOfflineContent = ({ app, list, onRemove, onRemoveAll, onBack,
   const language = i18n.language;
   const theme = useMobileShellTheme();
   const styles = useMemo(() => stylesFor(theme), [theme]);
+  const { bottom } = useSafeAreaInsets();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -222,7 +224,7 @@ export const MobileOfflineContent = ({ app, list, onRemove, onRemoveAll, onBack,
         // Under Parrot's app refresh, pulling down refreshes the app as on every page (PAR-REFRESH-01).
         {...appRefreshScroll}
         renderItem={renderItem}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingBottom: 32 + bottom }]}
         ListHeaderComponent={
           <View style={styles.top}>
             {header}
@@ -273,7 +275,7 @@ const stylesFor = (theme: MobileShellTheme) =>
     header: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 8 },
     title: { flex: 1, color: theme.colors.text, fontSize: 22, fontWeight: "800" },
     icon: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center", borderRadius: 24 },
-    list: { paddingHorizontal: 16, paddingBottom: 32 },
+    list: { paddingHorizontal: 16 },
     top: { gap: 8, marginBottom: 12 },
     summary: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
     summaryText: { color: theme.colors.textMuted, fontSize: 15, flexShrink: 1 },

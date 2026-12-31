@@ -283,7 +283,7 @@ const ProfileGate = () => {
   if (active && (updates.settingUp || activeProfileNeedsSetup(profiles))) {
     // Next saves `features.avatars = "set"`: the store's new snapshot moves on to the library by itself.
     return (
-      <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
+      <SafeAreaView style={{ flex: 1 }} edges={["top", "bottom"]}>
         <ProfileSetupStep
           key={active.id}
           profile={active}
@@ -319,8 +319,9 @@ const App = () => (
     <GestureHandlerRootView style={{ flex: 1 }}>
     <SafeAreaProvider>
       <StatusBar barStyle="light-content" />
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={["bottom"]}>
-        {/* UX-SKY-04: the sky under sign-in, setup, the key and the profile pick, never a black page. */}
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        {/* UX-SKY-04: the sky under sign-in, setup, the key and the profile pick, never a black page. It fills the whole
+            screen: each page keeps its own content clear of the home bar. */}
         <MobileSkyLayer>
           <SessionProvider>
             <Gates />
@@ -337,7 +338,7 @@ const App = () => (
           {/* UX-CRASH-02/03, phone and TV: "no longer in your library", "this page couldn't be shown". */}
           <MobileScreenNoticeHost />
         </MobileSkyLayer>
-      </SafeAreaView>
+      </View>
     </SafeAreaProvider>
     </GestureHandlerRootView>
     </MobileRenderBoundary>

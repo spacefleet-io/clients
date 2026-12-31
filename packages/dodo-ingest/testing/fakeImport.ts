@@ -14,6 +14,8 @@ export const createFakeServer = () => {
     /** Another device saves just before the next publish. */
     beforePublish: null as (() => void) | null,
     failUploadOnce: null as ((payload: number, placed: boolean) => boolean) | null,
+    /** What the failed upload throws: by default a lost connection. */
+    uploadError: new Error("fetch failed"),
     /** Awaited before each upload; a test holds an import here. */
     beforeUpload: null as (() => Promise<void>) | null,
   };
@@ -21,7 +23,7 @@ export const createFakeServer = () => {
     await state.beforeUpload?.();
     if (state.failUploadOnce?.(payload.length, Boolean(options.placementId))) {
       state.failUploadOnce = null;
-      throw new Error("fetch failed");
+      throw state.uploadError;
     }
     const key = options.placementId ? `media/${options.placementId}/${objectKey}` : objectKey;
     objects.set(key, payload);
@@ -58,6 +60,7 @@ export const createFakeServer = () => {
       files: all("SELECT * FROM book_files"),
       audiobooks: all("SELECT * FROM audiobooks"),
       chunks: all("SELECT * FROM book_file_chunks ORDER BY book_file_id, idx"),
+      comicPages: all("SELECT * FROM comic_pages ORDER BY book_file_id"),
     };
     db.close();
     return read;

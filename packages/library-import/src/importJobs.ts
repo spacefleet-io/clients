@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { isTerminalIngestJobStatus, type IngestJobRecord } from "@space/runtime-jobs";
 import type { EngineV2 } from "@space/runtime-jobs-engine/engineV2";
+import { UPLOAD_RECHECK_AFTER_MS } from "@space/shared/storageLeftovers";
 import type { ImportOutcome, ImportResult } from "./importCount";
 
 /** What an import job carries: the picked file and the import (group) it belongs to. */
@@ -84,6 +85,18 @@ export const stepOutput = async <T>(engine: EngineV2, jobId: string, kind: strin
   return value as T;
 };
 
+/**
+ * What the upload step stored for the library row the commit step adds (`null`: nothing to add). An upload from a while ago
+ * may have been deleted since, as a leftover no library names (STOR-PLACE-06): the file is sent again first.
+ */
+export const storedOutput = async <T>(engine: EngineV2, jobId: string, key: string, sendAgain: () => Promise<T>): Promise<T> => {
+  const stored = await stepOutput<T>(engine, jobId, "upload", key);
+  const startedAt = (await engine.get(jobId))?.steps.find((step) => step.kind === "upload")?.startedAt;
+  if (stored === null || (startedAt && Date.now() - Date.parse(startedAt) <= UPLOAD_RECHECK_AFTER_MS)) return stored;
+  console.log(`[import-jobs] ${jobId}: uploaded ${startedAt ?? "at an unknown time"}, sent again before it joins the library`);
+  return sendAgain();
+};
+
 const TERMINAL_EVENTS: Record<string, true> = { "runtime.jobs.succeeded": true, "runtime.jobs.failed": true, "runtime.jobs.cancelled": true };
 
 /** What an import wants to know of its jobs as they run. */
@@ -104,7 +117,7 @@ export type ImportJobsFollower = {
  * A job that ended and is tried again (`engine.retry`, the row's "Try again", UX-JOBS-02) before the last one ends is
  * followed again, its failure no longer counted. Resolves once every job has ended.
  */
-const followImportJobs = async (engine: EngineV2, follower: ImportJobsFollower, jobs: readonly IngestJobRecord[]): Promise<void> => {
+const followImportJobs = async (engine: EngineV2, follower: ImportJobsFollower, jobs: readonly IngestJobRecord[], stop?: AbortSignal): Promise<void> => {
   const live = new Set(jobs.map((job) => job.jobId));
   const byId = new Map(jobs.map((job) => [job.jobId, job]));
   const { promise: allEnded, resolve } = Promise.withResolvers<void>();
@@ -119,7 +132,9 @@ const followImportJobs = async (engine: EngineV2, follower: ImportJobsFollower, 
       return;
     }
     follower.jobEnded(job.jobId);
-    if (job.kind === "source") {
+    if (stop?.aborted && found?.job.status === "cancelled") {
+      // The user's stop: this file did not fail, and the import ends as "Cancelled" (UX-JOBS-02).
+    } else if (job.kind === "source") {
       const outcome = (found?.steps.find((step) => step.kind === "commit")?.outputs as { outcome?: "imported" | "skipped" } | undefined)?.outcome;
       follower.fileEnded(
         importJobPayload(job).file,
@@ -187,7 +202,7 @@ export const runImportJobs = async <Result extends ImportResult>(input: {
     signal?.throwIfAborted();
     signal?.addEventListener("abort", cancelAll, { once: true });
     if (!input.resumed) for (const job of jobs) await engine.submit(job);
-    await followImportJobs(engine, follower, jobs);
+    await followImportJobs(engine, follower, jobs, signal);
     signal?.throwIfAborted();
     const result = await input.finish();
     const order = new Map(input.files.map((file, index) => [file, index]));

@@ -17,7 +17,9 @@ import {
   COMPRESSION_LEVEL,
   CompressedFrameError,
   decodeCompressedFrame,
+  decodeCompressedFrameLater,
   encodeCompressedFrame,
+  encodeCompressedFrameLater,
   isCompressedFrame,
   type DeflateCodec,
 } from "../src/payloadCompression";
@@ -51,6 +53,19 @@ describe("payloadCompression (LIB-FMT-07)", () => {
     expect(framed[2]).toBe(COMPRESSION_CODEC.deflateRaw);
     expect(framed.length).toBeLessThan(raw.length / 4);
     expect(Buffer.from(decodeCompressedFrame(framed, codec)).equals(Buffer.from(raw))).toBe(true);
+  });
+
+  it("a codec that answers later makes the same frame, reads it, and reports a damaged one the same way", async () => {
+    const later = {
+      deflateRaw: async (bytes: Uint8Array) => codec.deflateRaw(bytes),
+      inflateRaw: async (bytes: Uint8Array) => codec.inflateRaw(bytes),
+    };
+    const raw = fakeDb(400);
+    const framed = await encodeCompressedFrameLater(raw, later);
+    expect(Buffer.from(framed).equals(Buffer.from(encodeCompressedFrame(raw, codec)))).toBe(true);
+    expect(Buffer.from(await decodeCompressedFrameLater(framed, later)).equals(Buffer.from(raw))).toBe(true);
+    expect(await decodeCompressedFrameLater(raw, later)).toBe(raw);
+    await expect(decodeCompressedFrameLater(framed.subarray(0, 20), later)).rejects.toThrow(new CompressedFrameError("corrupt_compressed_frame"));
   });
 
   it("v1 payloads (SQLite header, op JSON) are not frames and pass through untouched", () => {

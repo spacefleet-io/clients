@@ -44,10 +44,6 @@ export const groupKeptBooks = (books: readonly ShelfBook[], kept: KeptBooksView[
   return { rows, totalBytes: rows.reduce((sum, { bytes }) => sum + bytes, 0) };
 };
 
-/** The covers to show whole, as the shelf does: a recording's is square (DODO-LIB-05). */
-export const wholeCovers = (books: readonly ShelfBook[]): ReadonlySet<string | null> =>
-  new Set(books.filter(({ coverIsSquare }) => coverIsSquare).map((book) => book.thumbKey ?? book.coverKey));
-
 /** What a row stands for, by the ids a device keeps it under: both versions of a book, or those of a series' kept books. */
 export const booksOfRow = (row: OfflineManageRow, books: readonly ShelfBook[]): string[] =>
   (row.kind === "series" ? row.children : [row]).flatMap(({ id }) => {

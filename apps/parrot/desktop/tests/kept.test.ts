@@ -74,17 +74,20 @@ const addCopy = (db: ParrotLibraryDb, info: ParrotTrackInfo, sizeBytes: number) 
 /** The sealed-file store, in memory: records what was fetched and deleted; while `offline`, every fetch throws. */
 const memoryFiles = () => {
   const stored = new Map<string, number>();
+  const names = new Map<string, string[]>();
   const fetched: string[] = [];
   const removed: string[] = [];
   let failing = false;
   const files: ParrotKeptFiles = {
     fileIds: () => [...stored.keys()],
+    objectKeys: (id) => names.get(id) ?? [],
     storedBytes: (id) => stored.get(id) ?? 0,
     keep: async (file: ParrotLibraryFile, stop) => {
       if (failing) throw new Error("network is down");
       if (stop()) return false;
       fetched.push(file.id);
       stored.set(file.id, file.sizeBytes);
+      names.set(file.id, file.chunks.map((chunk) => chunk.objectKey));
       return true;
     },
     remove: async (ids) => {
@@ -184,6 +187,36 @@ describe("save offline", () => {
     t.store.offline(false);
     await keeping.reconcile();
     expect(keeping.status().entries[0]).toMatchObject({ done: 1, total: 1 });
+  });
+
+  it("fetches a kept song again once its stored pieces have other names", async () => {
+    const t = await setup();
+    const keeping = await t.open();
+    await keeping.keep("album", t.albumId, null);
+    await keeping.reconcile();
+    t.store.fetched.length = 0;
+    const moved = `media/neutral/${t.one.fileId}/00000`;
+    t.db.prepare("UPDATE track_file_chunks SET object_key = ? WHERE track_file_id = ?").run(moved, t.one.fileId);
+    await keeping.reconcile();
+    dump("after one song was moved", { fetched: t.store.fetched, removed: t.store.removed });
+    expect(t.store.fetched).toEqual([t.one.fileId]);
+    expect(t.store.files.objectKeys(t.one.fileId)).toEqual([moved]);
+    await keeping.reconcile();
+    expect(t.store.fetched).toEqual([t.one.fileId]);
+  });
+
+  it("tells the window each kept item's size once the library is open", async () => {
+    const t = await setup();
+    const first = await t.open();
+    await first.keep("album", t.albumId, null);
+    await first.reconcile();
+    let opened: ParrotLibraryDb | null = null;
+    const changes: KeptStatus[] = [];
+    const restarted = await createDesktopKeeping({ dir: t.dir, files: t.store.files, library: () => opened, onChange: (s) => changes.push(s), log });
+    expect(restarted.status().entries[0]!.bytes).toBe(0);
+    opened = t.db;
+    await restarted.reconcile();
+    expect(changes.at(-1)?.entries[0]).toMatchObject({ bytes: 9000, done: 2, total: 2 });
   });
 
   it("sign-out forgets the kept list and every kept file", async () => {

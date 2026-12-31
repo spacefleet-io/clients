@@ -1405,6 +1405,7 @@
     "skipUi": {
       "skipIntro": "Skip intro",
       "skipCredits": "Skip credits",
+      "skipRecap": "Skip recap",
       "nextEpisode": "Next episode",
       "nextEpisodeIn": "Next episode will start in",
       "openingNextEpisode": "Opening next episode",

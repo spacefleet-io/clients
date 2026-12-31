@@ -13,7 +13,7 @@
     "about": "À propos",
     "heading": "Crédits et données de tiers",
     "intro": "Les applications SpaceFleet affichent des informations venant des services ci-dessous. Merci à eux et à leurs contributeurs.",
-    "openSource": { "notice": "{app} est un logiciel libre, sous licence GPL-3.0.", "link": "Voir le code source", "flags": "Drapeaux des langues : illustrations Noto Emoji de Google, sous licence Apache 2.0.", "fonts": "Polices : Inter et Space Grotesk, sous licence SIL Open Font License 1.1." },
+    "openSource": { "notice": "{app} est un logiciel libre, sous licence GPL-3.0.", "link": "Voir le code source", "flags": "Drapeaux des langues : illustrations Noto Emoji de Google, sous licence Apache 2.0.", "fonts": "Polices : Inter et Space Grotesk, sous licence SIL Open Font License 1.1.", "speech": "Reconnaissance vocale : whisper.cpp des auteurs de ggml et modèle Whisper d'OpenAI, sous licence MIT." },
     "unavailable": "Les crédits des données s'affichent ici une fois que l'application s'est connectée à internet."
   },
   "consent": {

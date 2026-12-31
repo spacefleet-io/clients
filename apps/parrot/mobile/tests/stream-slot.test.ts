@@ -120,7 +120,7 @@ vi.mock("../src/lib/library", () => ({
   coverUri: async () => null,
   keptCoverUri: () => null,
 }));
-vi.mock("../src/lib/kept", () => ({ keptFileIdFor: (trackId: string) => (ctl.kept.has(trackId) ? `kept-${trackId}` : null) }));
+vi.mock("../src/lib/kept", () => ({ keptFileIdFor: (trackId: string) => (ctl.kept.has(trackId) ? `kept-${trackId}` : null), keptLayout: (file: unknown) => file }));
 
 import { setApiBaseUrl } from "@space/shared/api";
 import { playTracks, queueTracks, stopPlayback } from "../src/lib/playback";

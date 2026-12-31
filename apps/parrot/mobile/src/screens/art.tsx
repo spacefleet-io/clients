@@ -150,6 +150,7 @@ export const ParrotArt = ({ seed, size, radius = 12, label, playing = false, sty
   const shimmer = !preview && (cover.pending || (image !== null && shownUri !== image) || (!coverKey && passWaiting));
   return (
     <View
+      ref={cover.box}
       testID="parrot-art"
       accessibilityState={{ busy: shimmer }}
       style={[{ width: size, height: size, borderRadius: radius }, styles.art, playing && styles.playing, style]}

@@ -4,7 +4,7 @@
  * save queue so no save of this device lands in between.
  */
 import { PARROT_LIBRARY_SPLIT_FILES_SCHEMA_VERSION } from "@space/parrot-library-db-definition";
-import { findStorageLeftovers, type StoredPiece } from "@space/shared/storageLeftovers";
+import { deleteStorageLeftovers, type LeftoverReport, type StoredPiece } from "@space/shared/storageLeftovers";
 import type { ParrotLibraryQuery } from "./manage";
 
 /** Every stored piece the library names, whichever row names it. A failed read rejects: nothing may be judged then. */
@@ -24,8 +24,6 @@ export const parrotKeysInUse = async (query: ParrotLibraryQuery): Promise<Set<st
   return inUse;
 };
 
-export type ParrotLeftoverReport = { stored: number; deleted: number; protectedCount: number };
-
 /**
  * Null when nothing was judged: no library is open, or it is not the server's current one (another device published
  * since), whose newer songs would look like leftovers.
@@ -39,16 +37,17 @@ export const deleteParrotLeftovers = async (args: {
   query: ParrotLibraryQuery;
   remove: (keys: string[]) => Promise<unknown>;
   now: () => number;
-}): Promise<ParrotLeftoverReport | null> => {
+}): Promise<LeftoverReport | null> => {
   const open = args.openVersion();
   if (!open) return null;
-  // Listed before the version is asked: a piece stored for a later library is then never in the list.
-  const stored = await args.listStored();
-  if ((await args.serverVersion()) !== open) return null;
-  const inUse = await parrotKeysInUse(args.query);
-  if (args.openVersion() !== open) return null;
-  // One wait for everything, pictures too: a cover may be the user's own file, which nothing can fetch again.
-  const { leftovers, protectedCount } = findStorageLeftovers({ stored, inUse, now: args.now() });
-  if (leftovers.length > 0) await args.remove(leftovers);
-  return { stored: stored.length, deleted: leftovers.length, protectedCount };
+  return deleteStorageLeftovers({
+    listStored: args.listStored,
+    keysInUse: async () => {
+      if ((await args.serverVersion()) !== open) return null;
+      const inUse = await parrotKeysInUse(args.query);
+      return args.openVersion() === open ? inUse : null;
+    },
+    remove: args.remove,
+    now: args.now,
+  });
 };

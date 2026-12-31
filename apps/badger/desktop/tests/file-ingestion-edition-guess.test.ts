@@ -31,6 +31,78 @@ describe("readCutName (INGS-EDIT-08 cut words)", () => {
     expect(readCutName("Extendedly.Ultimately.Uncutting.mkv")).toBeNull();
     expect(readCutName("/media/Extended/Inception.2010.mkv")).toBeNull();
   });
+
+  it.each([
+    ["Fellowship (2001) {edition-Extended}.mkv", "Extended"],
+    ["Blade Runner (1982) {edition-Final Cut} 1080p.mkv", "Final Cut"],
+    ["Kingdom of Heaven (2005) {edition-directors cut}.mkv", "Director's Cut"],
+    ["Mad Max Fury Road (2015) {edition-Black & Chrome}.mkv", "Black & Chrome"],
+    ["LOTR (2001) {Extended} 1080p.mkv", "Extended"],
+    ["Apocalypse.Now.1979.Redux.1080p.mkv", "Redux"],
+    ["X-Men.Days.of.Future.Past.2014.The.Rogue.Cut.1080p.mkv", "Rogue Cut"],
+    ["Zack.Snyders.Justice.League.2021.Snyder.Cut.1080p.mkv", "Snyder Cut"],
+    ["Alien.3.1992.Assembly.Cut.1080p.mkv", "Assembly Cut"],
+    ["Blade.Runner.1982.Workprint.1080p.mkv", "Workprint"],
+    ["The.Hateful.Eight.2015.Roadshow.Version.1080p.mkv", "Roadshow"],
+    ["Movie.2010.Collectors.Edition.1080p.mkv", "Collector's Edition"],
+    ["Dune.2021.IMAX.1080p.mkv", "IMAX"],
+    ["Movie.2015.Open.Matte.1080p.mkv", "Open Matte"],
+    ["Movie.2005.Alternate.Cut.1080p.mkv", "Alternate Cut"],
+  ])("reads {edition-...} tags and extended cut vocabulary: %s -> %s", (fileName, cut) => {
+    expect(readCutName(fileName)).toBe(cut);
+  });
+
+  it("ignores mastering/format labels and DC studio/title words", () => {
+    expect(readCutName("Movie (2010) Remastered 1080p.mkv")).toBeNull();
+    expect(readCutName("Movie (2010) Criterion Restored 1080p.mkv")).toBeNull();
+    expect(readCutName("Movie (2010) 3D HDR 1080p.mkv")).toBeNull();
+    expect(readCutName("DC.League.of.Super-Pets.1080p.mkv")).toBeNull();
+  });
+
+  it("falls back to container metadata title when the filename has no cut, while preferring the filename", () => {
+    expect(
+      readCutName("Blade Runner (1982) {id-78} 720p.mkv", {
+        containerTitle: "Site - Blade.Runner.1982.FINAL.CUT.720p",
+      })
+    ).toBe("Final Cut");
+    expect(
+      readCutName("Apocalypse Now (1979) {id-28} 1080p.mp4", {
+        containerTitle: "Apocalypse.Now.1979.Theatrical.REMASTERED.1080p",
+      })
+    ).toBe("Theatrical");
+    expect(
+      readCutName("Aliens (1986) {id-679} 1080p.mp4", {
+        containerTitle: "www.example.com - Aliens.1986.Special.Edition.1080p",
+      })
+    ).toBe("Special Edition");
+    expect(
+      readCutName("Alien (1979) {id-348} 1080p.mkv", {
+        containerTitle: "www.example.com",
+      })
+    ).toBeNull();
+    expect(
+      readCutName("Movie.Theatrical.1080p.mkv", {
+        containerTitle: "Movie.Extended.1080p",
+      })
+    ).toBe("Theatrical");
+  });
+
+  it("does not misread cut words that belong to the movie's own title", () => {
+    expect(readCutName("Uncut Gems (2019) 1080p.mkv", { mediaTitle: "Uncut Gems" })).toBeNull();
+    expect(readCutName("The Final Cut (2004) 1080p.mkv", { mediaTitle: "The Final Cut" })).toBeNull();
+    expect(readCutName("Final Cut Ladies and Gentlemen (2012) 1080p.mkv", { mediaTitle: "Final Cut: Ladies and Gentlemen" })).toBeNull();
+    expect(readCutName("Ultimate Avengers (2006) 1080p.mkv", { mediaTitle: "Ultimate Avengers" })).toBeNull();
+    expect(readCutName("Extended Family (2023) S01E01 1080p.mkv", { mediaTitle: "Extended Family" })).toBeNull();
+    expect(
+      readCutName("The Final Cut (2004) 1080p.mkv", {
+        mediaTitle: "The Final Cut",
+        containerTitle: "Site - The.Final.Cut.1080p",
+      })
+    ).toBeNull();
+    expect(readCutName("The Final Cut (2004) Director's Cut 1080p.mkv", { mediaTitle: "The Final Cut" })).toBe("Director's Cut");
+    expect(readCutName("The Final Cut (2004) Final Cut 1080p.mkv", { mediaTitle: "The Final Cut" })).toBe("Final Cut");
+    expect(readCutName("Extended Family (2023) {edition-Extended}.mkv", { mediaTitle: "Extended Family" })).toBe("Extended");
+  });
 });
 
 describe("guessEdition (INGS-EDIT-08)", () => {
@@ -101,5 +173,18 @@ describe("guessEdition (INGS-EDIT-08)", () => {
       kind: "first",
       name: "Extended",
     });
+  });
+
+  it("distinguishes closely timed cuts via containerTitle when the filename stripped the cut (Blade Runner 20s gap)", () => {
+    const bladeRunnerTheatrical = { id: "ed-br-th", name: "", durationSeconds: 7_037 };
+    expect(
+      guessEdition({
+        fileName: "Blade Runner (1982) {id-78} 720p.mkv",
+        containerTitle: "Site - Blade.Runner.1982.FINAL.CUT.720p",
+        mediaTitle: "Blade Runner",
+        durationSeconds: 7_057,
+        editions: [bladeRunnerTheatrical],
+      })
+    ).toEqual({ kind: "new", name: "Final Cut" });
   });
 });

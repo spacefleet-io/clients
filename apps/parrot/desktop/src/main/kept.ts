@@ -42,6 +42,18 @@ export const createDesktopKeeping = async (input: {
     },
     files: {
       fileIds: () => input.files.fileIds(),
+      // A song cut into its split format or moved to neutral names (PRIV-SRV-07) since: the player asks for its new
+      // chunks, so the copy here no longer plays.
+      removeOutdated: async () => {
+        const db = input.library();
+        if (!db) return;
+        const outdated = input.files.fileIds().filter((id) => {
+          const file = getParrotFile(db, id);
+          const names = input.files.objectKeys(id);
+          return file !== null && (names.length !== file.chunks.length || file.chunks.some((chunk, idx) => chunk.objectKey !== names[idx]));
+        });
+        await input.files.remove(outdated);
+      },
       keep: async (row, cancelled) => {
         const db = input.library();
         const file = db ? getParrotFile(db, row.id) : null;
@@ -67,7 +79,11 @@ export const createDesktopKeeping = async (input: {
     keep: keeping.keep,
     unkeep: keeping.unkeep,
     choices: keeping.choices,
-    reconcile: keeping.reconcile,
+    reconcile: () => {
+      // The window may have asked before the library was open, when no kept item has a size yet.
+      keeping.notify();
+      return keeping.reconcile();
+    },
     clear: keeping.clear,
     playableFileId: (fileId) => {
       const db = input.library();

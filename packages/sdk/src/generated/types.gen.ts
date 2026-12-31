@@ -78,6 +78,10 @@ export type LibraryMeta = {
      * Parrot library only: whether this account's imports store each song in parts (a header, the sound in pieces, its tags in their own object; PAR-FMT-01). Off (whole files) until every Parrot channel carries the build that reads that format.
      */
     splitOriginals?: boolean;
+    /**
+     * Parrot library only: whether this account's apps move the music stored under names made from the file's own hash to neutral names (PRIV-SRV-07). Read again during the move: turning it off stops it.
+     */
+    moveStoredNames?: boolean;
 };
 
 export type LibraryChunkRefsSource = {
@@ -7408,7 +7412,7 @@ export type CreateCheckoutSessionErrors = {
         excessBytes?: number;
     };
     /**
-     * A desktop app from before the two consent boxes (WEB-LEGAL-18): it sends `returnApp` and neither `acceptTerms` nor `startNow`, so it must update before it can pay.
+     * A desktop app too old to pay: either from before the two consent boxes (WEB-LEGAL-18, `checkout_consent`) or from before Stripe support while Stripe takes new checkouts (ACCT-PAY-01, `checkout_stripe`).
      */
     426: {
         error: 'app_update_required';
@@ -7422,7 +7426,7 @@ export type CreateCheckoutSessionErrors = {
          * The version floor for that app and platform; empty when none is set.
          */
         minVersion: string;
-        reason: 'checkout_consent';
+        reason: 'checkout_consent' | 'checkout_stripe';
     };
     /**
      * The payment provider is unavailable.

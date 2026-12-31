@@ -63,9 +63,26 @@ const typoDistance = (a: string, b: string, bFrom: number, bLength: number, max:
   return prev[bLength]!;
 };
 
+const ZERO = 48;
+
+/** The same number, one of them written with zeros in front: "05" and "5". Both are words, never empty. */
+const isSameNumber = (a: string, b: string): boolean => {
+  let i = 0;
+  let j = 0;
+  while (i < a.length - 1 && a.charCodeAt(i) === ZERO) i++;
+  while (j < b.length - 1 && b.charCodeAt(j) === ZERO) j++;
+  if ((i === 0 && j === 0) || a.length - i !== b.length - j) return false;
+  for (; i < a.length; i++, j++) {
+    const digit = a.charCodeAt(i);
+    if (digit < ZERO || digit > ZERO + 9 || digit !== b.charCodeAt(j)) return false;
+  }
+  return true;
+};
+
 /** How well one query word matches one text word, 0 when it does not. */
 const wordScore = (query: string, word: string): number => {
   if (word === query) return 1;
+  if (isSameNumber(query, word)) return 0.95;
   if (word.startsWith(query)) return 0.9;
   if (query.length >= 3 && word.includes(query)) return 0.6;
   const max = allowedTypos(query.length);

@@ -233,7 +233,8 @@ export const MobileBottomSheet = memo(
                 testID={testID ? `${testID}-backdrop` : undefined}
                 style={[StyleSheet.absoluteFill, { backgroundColor: SHEET_BACKDROP_COLOR, opacity: backdropOpacity }]}
               >
-                <Pressable style={StyleSheet.absoluteFill} onPress={() => close()} accessible={false} />
+                {/* Android still offers a tappable view to a screen reader without the second one, as "Unlabelled". */}
+                <Pressable style={StyleSheet.absoluteFill} onPress={() => close()} accessible={false} importantForAccessibility="no" />
               </Animated.View>
               <Animated.View
                 testID={testID}
