@@ -6,10 +6,11 @@
  * `linuxBuilderChecks` returns what it saw next to what it expects; the caller asserts each pair with its runner.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { missingLicenceFiles } from "../packaging/appimage-licences.mjs";
 import { LEGACY_MODES_REPAIR } from "../packaging/file-modes.mjs";
 import { REMOVAL_ONLY } from "../packaging/linux-packages.mjs";
 
@@ -133,6 +134,14 @@ const systemUpdateChecks = (formats: Formats, packageName: string): LinuxBuilder
     };
   });
 
+/** REL-LIC-06: the files the config adds to the Linux app hold the licence and source of every library the AppImage packs. */
+const licenceChecks = (config: object, tmp: () => string): LinuxBuilderCheck[] => {
+  const { linux } = config as { linux?: { extraFiles?: { from: string; to: string }[] } };
+  const root = tmp();
+  for (const { from, to } of linux?.extraFiles ?? []) cpSync(from, join(root, to), { recursive: true });
+  return [{ check: "the app ships the licences of the AppImage's libraries (REL-LIC-06)", actual: missingLicenceFiles(root), expected: [] }];
+};
+
 /** Runs every check against an app's Linux builder config; `packageName` is its .deb/.rpm/.pacman name. */
 export const linuxBuilderChecks = async (config: object, packageName: string): Promise<LinuxBuilderCheck[]> => {
   const roots: string[] = [];
@@ -149,6 +158,7 @@ export const linuxBuilderChecks = async (config: object, packageName: string): P
       ...afterRemoveChecks(formats),
       ...posttransChecks(formats, packageName, tmp),
       ...systemUpdateChecks(formats, packageName),
+      ...licenceChecks(config, tmp),
     ];
   } finally {
     for (const dir of roots) rmSync(dir, { recursive: true, force: true });

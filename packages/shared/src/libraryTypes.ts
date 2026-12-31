@@ -1,5 +1,6 @@
 import { findMediaLanguage } from "./media-languages";
 import type { MediaPreviewSheets } from "./previewSheets";
+import type { SkipMarkerKind } from "./skipMarkers";
 import type { SubtitlePieces } from "./subtitlePieces";
 
 export type MediaType = "movie" | "tv";
@@ -453,7 +454,7 @@ export type MediaChapter = {
   startSeconds: number;
 };
 
-export type MediaSkipMarkerType = "intro" | "credits";
+export type MediaSkipMarkerType = SkipMarkerKind;
 
 export type MediaSkipMarker = {
   id: string;

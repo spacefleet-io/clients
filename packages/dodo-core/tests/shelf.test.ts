@@ -3,17 +3,24 @@
  * @level unit
  * @req DODO-LIB-02[dodo]
  * @req DODO-LIB-03[dodo]
+ * @req DODO-LIB-11[dodo]
  * @why The volumes of a series stand together, in their order, behind one cover; books on their own stay on their own;
  *   sorting and filtering never split a series or lose a book.
  * @covers packages/dodo-core/src/shelf.ts
  */
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { countBooks, DEFAULT_SHELF_SORT, filterShelf, NO_SHELF_FILTERS, parseShelfSort, shelfFilterChoices, shelfOf, sortShelf, type ShelfBook, type ShelfItem } from "../src/shelf";
+import { dodoLibraryMigrationStatements, dodoOpStatements } from "@space/dodo-library-db-definition";
+import { newBookOps } from "../src/bookOps";
+import { languageNameOf } from "../src/languageName";
+import { VERSION_CANDIDATES_SQL } from "../src/versions";
+import { countBooks, DEFAULT_SHELF_SORT, filterShelf, NO_SHELF_FILTERS, parseShelfSort, markTwins, SHELF_BOOKS_SQL, shelfBooksOf, shelfFilterChoices, shelfOf, sortShelf, type ShelfBook, type ShelfBookRow, type ShelfItem } from "../src/shelf";
 
 const EMMA = { id: "se-emma", title: "Emma", sortTitle: "Emma" };
 
 const book = (title: string, more: Partial<ShelfBook> = {}): ShelfBook => ({
   id: title,
+  kind: "book",
   title,
   sortTitle: title,
   authors: ["Jules Verne"],
@@ -28,7 +35,7 @@ const book = (title: string, more: Partial<ShelfBook> = {}): ShelfBook => ({
   format: "epub",
   recordingId: null,
   apartFrom: [],
-  coverIsSquare: false,
+  twinFormat: null,
   createdAt: 1,
   ...more,
 });
@@ -36,6 +43,14 @@ const book = (title: string, more: Partial<ShelfBook> = {}): ShelfBook => ({
 const names = (items: readonly ShelfItem[]) => items.map((item) => (item.kind === "series" ? `[${item.books.map(({ title }) => title).join(" ")}]` : item.book.title));
 
 describe("DODO-CORE-SHELF-001 the shelf", () => {
+  // @req DODO-LIB-07[dodo]
+  test("puts the novels, the manga and the comics of one series behind covers of their own, the novels' under the id they always had", () => {
+    const items = shelfOf([book("Novel", { series: EMMA }), book("Manga 2", { series: EMMA, kind: "manga", seriesPosition: 2 }), book("Comic", { series: EMMA, kind: "comic" }), book("Manga 1", { series: EMMA, kind: "manga", seriesPosition: 1 })]);
+    expect(names(items)).toEqual(["[Novel]", "[Manga 1 Manga 2]", "[Comic]"]);
+    expect(items[0]!.id).toBe(EMMA.id);
+    expect(new Set(items.map(({ id }) => id)).size).toBe(3);
+  });
+
   test("puts a series behind one cover, in volume order, volumes without a number last", () => {
     const items = shelfOf([
       book("Vol 10", { series: EMMA, seriesPosition: 10 }),
@@ -91,10 +106,22 @@ describe("DODO-CORE-SHELF-001 the shelf", () => {
     expect(filtered(["Jules Verne"], ["fr"])).toEqual(["French Verne", "[Vol 1 Vol 2]"]);
   });
 
+  test("offers no language for a book whose file names none", () => {
+    const books = ["UND", "sF", "yg", "ze", "mul", "xx", " ", "Inglês?"].map((language) => book(language, { language }));
+    expect(shelfFilterChoices([...books, book("Latin", { language: "lat" }), book("Ancient Greek", { language: "grc" })], "en").languages.sort()).toEqual(["grc", "la"]);
+  });
+
   test("offers each author and language once, most books first, a region folded into its language", () => {
     const books = [book("A", { authors: ["Jane Austen", "Jules Verne"], language: "en-GB" }), book("B", { language: "en" }), book("C", { language: null, authors: [] })];
     expect(shelfFilterChoices(books, "en")).toEqual({ authors: ["Jules Verne", "Jane Austen"], languages: ["en"], audiobook: false });
     expect(names(filterShelf(shelfOf(books), { ...NO_SHELF_FILTERS, languages: ["en"] }))).toEqual(["A", "B"]);
+  });
+
+  test("offers an author once however their books write the name, and finds every one of those books", () => {
+    const books = [book("A", { authors: ["Cass R Sunstein"] }), book("B", { authors: ["Cass R. Sunstein"] }), book("C", { authors: ["Cass R. Sunstein"] }), book("D", { authors: ["Émile Zola"] }), book("E", { authors: ["Emile Zola"] }), book("F", { authors: ["村上春樹"] }), book("G", { authors: ["村上龍"] })];
+    expect(shelfFilterChoices(books, "en").authors.sort()).toEqual(["Cass R. Sunstein", "Emile Zola", "村上春樹", "村上龍"].sort());
+    expect(names(filterShelf(shelfOf(books), { ...NO_SHELF_FILTERS, authors: ["Cass R. Sunstein"] }))).toEqual(["A", "B", "C"]);
+    expect(names(filterShelf(shelfOf(books), { ...NO_SHELF_FILTERS, authors: ["Émile Zola"] }))).toEqual(["D", "E"]);
   });
 
   test("shows the books that have an audiobook, once only some of them do", () => {
@@ -110,4 +137,38 @@ describe("DODO-CORE-SHELF-001 the shelf", () => {
     expect(parseShelfSort('{"field":"title","direction":"asc"}')).toEqual({ field: "title", direction: "asc" });
     for (const unread of [null, "{", "null", "3", '{"field":"pages","direction":"asc"}', '{"field":"title"}']) expect(parseShelfSort(unread)).toEqual(DEFAULT_SHELF_SORT);
   });
+});
+
+// @req DODO-FMT-09[dodo]
+test("a book the user moved to Comics stands there after another import of it, and is no longer matched with audiobooks", () => {
+  const db = new Database(":memory:");
+  for (const sql of dodoLibraryMigrationStatements(0)) db.run(sql);
+  const info = { title: "Emma", sortTitle: null, authors: ["Jane Austen"], sortAuthor: "Austen, Jane", series: { title: "Emma", position: 1 }, language: "en", publisher: null, publishedYear: null, isbn: null, description: null };
+  const file = { name: "emma.epub", format: "epub" as const, sizeBytes: 1, sha256: "ab", chapters: null, pageList: null, chunks: [] };
+  const imported = newBookOps({ info, kind: "book", file, audio: null, cover: null, now: 1, hasSeries: () => false });
+  const apply = (ops: typeof imported) => ops.flatMap(dodoOpStatements).forEach(({ sql, params }) => db.query(sql).run(...params));
+  const shelf = () => shelfBooksOf(db.query<ShelfBookRow, []>(SHELF_BOOKS_SQL).all());
+  apply(imported);
+  expect([shelf()[0]!.kind, db.query(VERSION_CANDIDATES_SQL).all().length]).toEqual(["book", 1]);
+  apply([{ type: "book.move", payload: { id: shelf()[0]!.id, kind: "comic" } }, ...imported]);
+  expect([shelf()[0]!.kind, db.query(VERSION_CANDIDATES_SQL).all().length]).toEqual(["comic", 0]);
+});
+
+// @req DODO-LIB-11[dodo]
+test("only books with the same title and an author in common say their format, and stop when they are alone again", () => {
+  const formats = (books: ShelfBook[]) => markTwins(books).map(({ twinFormat }) => twinFormat);
+  const epub = book("Emile", { id: "a", authors: ["Émile Zola"] });
+  const pdf = book("ÉMILE ", { id: "b", authors: ["Someone Else", "Emile Zola"], format: "pdf" });
+  expect(formats([epub, pdf, book("Emile", { id: "c", authors: ["J. Rousseau"] }), book("Emile 2", { id: "d", authors: ["Émile Zola"] })])).toEqual(["EPUB", "PDF", null, null]);
+  expect(formats([epub])).toEqual([null]);
+  // Titles that differ by their signs alone are different books.
+  expect(formats([book("Learn C", { id: "a" }), book("Learn C++", { id: "b" }), book("Learn C#", { id: "c" })])).toEqual([null, null, null]);
+  // Comics often name nobody, and a file in the format of the other one still says so.
+  const comic = { authors: [], format: "cbz" } as const;
+  expect(formats([book("Vol 1", { ...comic, id: "a", authors: [] }), book("Vol 1", { ...comic, id: "b", authors: [] }), book("Vol 1", { id: "c" })])).toEqual(["CBZ", "CBZ", null]);
+  expect(formats([book("Emma", { id: "a", format: "mobi" }), book("Emma", { id: "b", format: "azw3" }), book("Emma", { id: "c", format: null, recordingId: "c" })])).toEqual(["Kindle", "Kindle", null]);
+});
+
+test("a language is shown by its name however the file writes it, and a damaged code not at all", () => {
+  expect(["en-US", "EN", "eng", "fr_FR", "sF", "UND", "YG", null].map((code) => languageNameOf(code, "en"))).toEqual(["English", "English", "English", "French", null, null, null, null]);
 });

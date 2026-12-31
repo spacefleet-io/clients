@@ -2,8 +2,10 @@
  * What the Books library shows (DODO-LIB-01, DODO-LIB-02): books on their own, and series behind one cover; how they
  * are sorted and filtered. Plain data in and out, so the computer and the phone show the same shelf.
  */
+import { SHOWN_KIND_SQL, type BookKind } from "@space/dodo-library-db-definition";
+import { foldSearchText } from "@space/shared/fuzzySearch";
 import { languageCode } from "./bookInfo";
-import { READER_FILE_SQL, type ReaderFormat } from "./reading";
+import { hasText, READER_FILE_SQL, type ReaderFormat } from "./reading";
 
 export type ShelfSeries = { id: string; title: string; sortTitle: string };
 
@@ -13,6 +15,8 @@ export type ShelfSeries = { id: string; title: string; sortTitle: string };
  */
 export type ShelfBook = {
   id: string;
+  /** The user's choice, else what the import found (DODO-FMT-02). */
+  kind: BookKind;
   title: string;
   sortTitle: string;
   authors: string[];
@@ -25,10 +29,10 @@ export type ShelfBook = {
   /** The stored cover; `thumbKey` is its small copy, null when the cover itself is small. */
   coverKey: string | null;
   thumbKey: string | null;
-  /** The cover is an audiobook's, which is square: it is shown whole (DODO-LIB-05). */
-  coverIsSquare: boolean;
   /** What the reader opens; null for a book without a file it can open. */
   format: ReaderFormat | null;
+  /** The name of its format where books are listed, when another book has its title and author; else null (DODO-LIB-11). */
+  twinFormat: string | null;
   /** The library row of its audiobook: another row than its own when it has a text too. Null without an audiobook. */
   recordingId: string | null;
   /** On an audiobook that stands alone: the ebooks the user said are other books. */
@@ -41,11 +45,18 @@ export type ReadableBook = ShelfBook & { format: ReaderFormat };
 export const isReadable = (book: ShelfBook): book is ReadableBook => book.format !== null;
 /** A book the device can hold for later, as text or as a recording (DODO-OFFL-04). */
 export const canKeep = (book: ShelfBook): boolean => isReadable(book) || book.recordingId !== null;
+/** A book to hear: its recording, or its text by a voice. */
+export const canListen = ({ format, recordingId }: ShelfBook): boolean => recordingId !== null || (format !== null && hasText(format));
 /** The rows of its versions: what a device keeps, and what is kept of it, goes by version. */
 export const versionsOf = ({ id, recordingId }: ShelfBook): string[] => (recordingId === null || recordingId === id ? [id] : [id, recordingId]);
 /** The book one of whose versions has this id: a page may still be open on an audiobook that was joined to its ebook meanwhile. */
 export const findBook = (books: readonly ShelfBook[], id: string): ShelfBook | undefined => books.find((book) => book.id === id || book.recordingId === id);
 
+const FORMAT_NAMES: Record<ReaderFormat, string> = { epub: "EPUB", pdf: "PDF", mobi: "Kindle", azw3: "Kindle", cbz: "CBZ", cbr: "CBR" };
+/** What a reader calls the book's format; null without a file the reader opens. */
+export const formatNameOf = ({ format }: ShelfBook): string | null => format && FORMAT_NAMES[format];
+
+/** `id` of a series of manga or comics says so too: one series can hold several types, each behind its own cover. */
 export type ShelfItem = { kind: "book"; id: string; book: ShelfBook } | { kind: "series"; id: string; series: ShelfSeries; books: ShelfBook[] };
 
 export const SHELF_SORT_FIELDS = ["added", "title", "author"] as const;
@@ -73,13 +84,13 @@ export type ShelfFilters = { authors: string[]; languages: string[]; audiobook: 
 export const NO_SHELF_FILTERS: ShelfFilters = { authors: [], languages: [], audiobook: false };
 export const countShelfFilters = ({ authors, languages, audiobook }: ShelfFilters): number => authors.length + languages.length + Number(audiobook);
 
-/** Every book with its series, one row each, for `shelfBookOf`. What an ebook does not say is taken from the audiobook joined to it. */
-export const SHELF_BOOKS_SQL = `SELECT b.id, b.title, b.sort_title, b.authors, b.sort_author, s.id AS series_id,
+/** Every book with its series, one row each, for `shelfBooksOf`. What an ebook does not say is taken from the audiobook joined to it. */
+export const SHELF_BOOKS_SQL = `SELECT b.id, ${SHOWN_KIND_SQL} AS kind, b.title, b.sort_title, b.authors, b.sort_author, s.id AS series_id,
   CASE WHEN b.series_id IS NULL OR b.series_id = j.series_id THEN COALESCE(b.series_position, j.series_position) ELSE b.series_position END AS series_position,
   COALESCE(b.language, j.language) AS language, COALESCE(b.publisher, j.publisher) AS publisher, COALESCE(b.published_year, j.published_year) AS published_year,
   COALESCE(b.cover_object_key, j.cover_object_key) AS cover_object_key,
   CASE WHEN b.cover_object_key IS NULL THEN j.cover_thumb_object_key ELSE b.cover_thumb_object_key END AS cover_thumb_object_key,
-  b.cover_object_key IS NULL AND j.id IS NOT NULL AS has_joined_cover, MAX(b.created_at, COALESCE(j.created_at, 0)) AS created_at,
+  MAX(b.created_at, COALESCE(j.created_at, 0)) AS created_at,
   (SELECT f.format FROM book_files f WHERE f.book_id = b.id AND ${READER_FILE_SQL} ORDER BY f.created_at, f.id LIMIT 1) AS format,
   (SELECT f.book_id FROM book_files f JOIN audiobooks a ON a.book_file_id = f.id WHERE f.book_id IN (b.id, j.id) ORDER BY f.created_at, f.id LIMIT 1) AS recording_id,
   (SELECT group_concat(apart.ebook_id, ' ') FROM books_apart apart WHERE apart.recording_id = b.id) AS apart_from,
@@ -90,6 +101,7 @@ export const SHELF_BOOKS_SQL = `SELECT b.id, b.title, b.sort_title, b.authors, b
 
 export type ShelfBookRow = {
   id: string;
+  kind: BookKind;
   title: string;
   sort_title: string;
   authors: string;
@@ -103,15 +115,15 @@ export type ShelfBookRow = {
   cover_thumb_object_key: string | null;
   created_at: number;
   format: ReaderFormat | null;
-  has_joined_cover: 0 | 1;
   recording_id: string | null;
   apart_from: string | null;
   series_title: string | null;
   series_sort_title: string | null;
 };
 
-export const shelfBookOf = (row: ShelfBookRow): ShelfBook => ({
+const shelfBookOf = (row: ShelfBookRow): ShelfBook => ({
   id: row.id,
+  kind: row.kind,
   title: row.title,
   sortTitle: row.sort_title,
   authors: JSON.parse(row.authors) as string[],
@@ -123,8 +135,8 @@ export const shelfBookOf = (row: ShelfBookRow): ShelfBook => ({
   publishedYear: row.published_year,
   coverKey: row.cover_object_key,
   thumbKey: row.cover_thumb_object_key,
-  coverIsSquare: row.format === null || row.has_joined_cover === 1,
   format: row.format,
+  twinFormat: null,
   recordingId: row.recording_id,
   apartFrom: row.apart_from?.split(" ") ?? [],
   createdAt: row.created_at,
@@ -135,7 +147,7 @@ const languageOf = (book: ShelfBook): string | null => book.language && language
 
 const readerOrder = (language: string) => new Intl.Collator(language, { sensitivity: "base", numeric: true });
 
-/** Groups the books of a series, volumes in order; those without a number come last, by title. */
+/** Groups the books of a series and of one type, volumes in order; those without a number come last, by title. */
 export const shelfOf = (books: readonly ShelfBook[]): ShelfItem[] => {
   const items: ShelfItem[] = [];
   const bySeries = new Map<string, ShelfBook[]>();
@@ -145,14 +157,15 @@ export const shelfOf = (books: readonly ShelfBook[]): ShelfItem[] => {
       items.push({ kind: "book", id: book.id, book });
       continue;
     }
-    const volumes = bySeries.get(series.id);
+    const id = book.kind === "book" ? series.id : `${series.id}:${book.kind}`;
+    const volumes = bySeries.get(id);
     if (volumes) {
       volumes.push(book);
       continue;
     }
     const first = [book];
-    bySeries.set(series.id, first);
-    items.push({ kind: "series", id: series.id, series, books: first });
+    bySeries.set(id, first);
+    items.push({ kind: "series", id, series, books: first });
   }
   const titles = readerOrder("en");
   for (const volumes of bySeries.values()) {
@@ -185,24 +198,63 @@ export const sortShelf = (items: readonly ShelfItem[], { field, direction }: She
   return keyed.map(({ item }) => item);
 };
 
+/** One author however their books write the name: "Cass R Sunstein" is "Cass R. Sunstein", "Emile Zola" is "Émile Zola". */
+const authorKey = (name: string): string => foldSearchText(name).replace(/[^\p{L}\p{N}]+/gu, "") || name;
+
+/** Tells apart the books a list would show alike: the same title, and an author in common or none on both. */
+export const markTwins = (books: readonly ShelfBook[]): ShelfBook[] => {
+  const owners = new Map<string, string>();
+  const twins = new Set<string>();
+  for (const { id, title, authors } of books) {
+    const titleKey = foldSearchText(title).trim().replace(/\s+/g, " ");
+    for (const author of authors.length > 0 ? authors.map(authorKey) : [""]) {
+      const key = `${titleKey}\n${author}`;
+      const owner = owners.get(key);
+      if (owner === undefined) owners.set(key, id);
+      else if (owner !== id) twins.add(owner).add(id);
+    }
+  }
+  return books.map((book) => (twins.has(book.id) ? { ...book, twinFormat: formatNameOf(book) } : book));
+};
+
+/** The library's books, from the rows of `SHELF_BOOKS_SQL`. */
+export const shelfBooksOf = (rows: readonly ShelfBookRow[]): ShelfBook[] => markTwins(rows.map(shelfBookOf));
+
+/** Each author of these books once, under the writing most of the books use, with the number of their books. */
+export const shelfAuthors = (books: readonly ShelfBook[]): { name: string; books: number }[] => {
+  const writings = new Map<string, Map<string, number>>();
+  const counts = new Map<string, number>();
+  for (const { authors } of books) {
+    const keys = new Set<string>();
+    for (const name of new Set(authors)) {
+      const key = authorKey(name);
+      keys.add(key);
+      const names = writings.get(key) ?? new Map<string, number>();
+      writings.set(key, names.set(name, (names.get(name) ?? 0) + 1));
+    }
+    for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  // As often one way as the other: always the same one, whatever order the books come in.
+  return [...writings].map(([key, names]) => ({ name: [...names].sort(([a, m], [b, n]) => n - m || (a < b ? -1 : 1))[0]![0], books: counts.get(key)! }));
+};
+
 /** A book passes when each list has none picked or holds one of its own (UX-LIB-03); a series when one of its books does, and stays whole. */
 export const filterShelf = (items: readonly ShelfItem[], filters: ShelfFilters): ShelfItem[] => {
   if (countShelfFilters(filters) === 0) return [...items];
   const { authors, languages, audiobook } = filters;
-  const pickedAuthors = new Set(authors);
+  const pickedAuthors = new Set(authors.map(authorKey));
   const pickedLanguages = new Set(languages);
   const passes = (book: ShelfBook) =>
     (!audiobook || book.recordingId !== null) &&
-    (pickedAuthors.size === 0 || book.authors.some((author) => pickedAuthors.has(author))) && (pickedLanguages.size === 0 || pickedLanguages.has(languageOf(book) ?? ""));
+    (pickedAuthors.size === 0 || book.authors.some((author) => pickedAuthors.has(authorKey(author)))) && (pickedLanguages.size === 0 || pickedLanguages.has(languageOf(book) ?? ""));
   return items.filter((item) => (item.kind === "series" ? item.books.some(passes) : passes(item.book)));
 };
 
 /** The choices of each filter list: those with the most books first, then by name; the audiobooks once only some books have one. */
 export const shelfFilterChoices = (books: readonly ShelfBook[], language: string): ShelfFilters => {
-  const authors = new Map<string, number>();
+  const authors = new Map(shelfAuthors(books).map(({ name, books: count }) => [name, count]));
   const languages = new Map<string, number>();
   for (const book of books) {
-    for (const author of new Set(book.authors)) authors.set(author, (authors.get(author) ?? 0) + 1);
     const spoken = languageOf(book);
     if (spoken) languages.set(spoken, (languages.get(spoken) ?? 0) + 1);
   }

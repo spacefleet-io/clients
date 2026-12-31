@@ -1405,6 +1405,7 @@
     "skipUi": {
       "skipIntro": "Passer le générique",
       "skipCredits": "Passer le générique de fin",
+      "skipRecap": "Passer le récapitulatif",
       "nextEpisode": "Épisode suivant",
       "nextEpisodeIn": "L’épisode suivant commence dans",
       "openingNextEpisode": "Ouverture de l’épisode suivant",

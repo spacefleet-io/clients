@@ -20,14 +20,20 @@ const KEYS = ["p0", "p1", "p2", "p3", "p4"];
 const seal = (plain: Uint8Array) => new Uint8Array([255, ...plain]);
 const sealedPiece = (key: string) => seal(BYTES.subarray(KEYS.indexOf(key) * PIECE, (KEYS.indexOf(key) + 1) * PIECE));
 
-const start = (download: (key: string) => Promise<Uint8Array> = async (key) => sealedPiece(key)) => {
+const start = (download: (key: string) => Promise<Uint8Array> = async (key) => sealedPiece(key), beforeKept: () => Promise<void> = async () => {}) => {
   const disk = new Map<string, Uint8Array>();
   const downloads: string[] = [];
   const wanted: Wanted = { stopped: null };
   const pieces = openFilePieces({
     file: { bookId: "book", fileId: "file", sizeBytes: BYTES.length, chunks: KEYS.map((objectKey, index) => ({ objectKey, plainOffset: index * PIECE })) },
     wanted,
-    keeping: { read: async (key) => disk.get(key) ?? null, write: async (key, sealed) => void disk.set(key, sealed) },
+    keeping: {
+      read: async (key) => disk.get(key) ?? null,
+      write: async (key, sealed) => {
+        await beforeKept();
+        disk.set(key, sealed);
+      },
+    },
     mayDownload: () => true,
     download: (key) => {
       downloads.push(key);
@@ -64,6 +70,19 @@ test("a part that is here is read while another piece is still on its way", asyn
   expect(await middle).toEqual(BYTES.slice(20, 30));
   await all;
   expect([...book.disk.keys()].sort()).toEqual(KEYS);
+  expect([...book.downloads].sort()).toEqual(KEYS);
+});
+
+// @bugfix @regression-proof: a comic of 256 pieces was opened with 272 to 290 downloads.
+test("a piece that has arrived but is not kept yet is not downloaded again", async () => {
+  const slowDisk = Promise.withResolvers<void>();
+  const book = start(undefined, () => slowDisk.promise);
+  const all = book.fetchAll(4, true);
+  for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
+  expect(book.disk.size).toBe(0);
+  expect(await book.read(0, 40)).toEqual(BYTES.slice(0, 40));
+  slowDisk.resolve();
+  await all;
   expect([...book.downloads].sort()).toEqual(KEYS);
 });
 

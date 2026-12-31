@@ -22,7 +22,7 @@ if (typeof globalThis.TextDecoder === 'undefined') {
 }
 // WebCrypto (crypto.subtle.digest): the storage tunnel checks every downloaded chunk's SHA-256 with it, and without it
 // a download silently ends with no bytes.
-require('react-native-quick-crypto').install();
+require('@space/mobile-shell/phone-crypto').installPhoneCrypto();
 // Native gestures (the drag that closes a sheet, UX-SHEET-01) before anything renders.
 require('react-native-gesture-handler');
 require('react-native-url-polyfill/auto');

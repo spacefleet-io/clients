@@ -146,6 +146,23 @@ final class SpaceUpload: RCTEventEmitter, UIDocumentPickerDelegate {
     }
   }
 
+  // MARK: compressing the library
+
+  @objc(deflateRaw:last:resolve:reject:)
+  func deflateRaw(_ base64: String, last: Bool, resolve: @escaping Resolve, reject: @escaping Reject) {
+    run(resolve, reject) { try LibraryDeflate.deflatePart(Self.bytes(base64), last: last).base64EncodedString() }
+  }
+
+  @objc(inflateRaw:resolve:reject:)
+  func inflateRaw(_ base64: String, resolve: @escaping Resolve, reject: @escaping Reject) {
+    run(resolve, reject) { try LibraryDeflate.inflateWhole(Self.bytes(base64)).base64EncodedString() }
+  }
+
+  private static func bytes(_ base64: String) throws -> Data {
+    guard let bytes = Data(base64Encoded: base64) else { throw UploadError("base64_invalid") }
+    return bytes
+  }
+
   // MARK: reading and sealing
 
   @objc(readRange:offset:length:resolve:reject:)

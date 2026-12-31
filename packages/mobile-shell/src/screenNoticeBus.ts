@@ -15,7 +15,9 @@ export type ScreenNoticeKey =
   | "notify.screen.artistGone"
   | "notify.screen.playlistGone"
   | "notify.screen.genreGone"
-  | "notify.screen.screenEmpty";
+  | "notify.screen.screenEmpty"
+  | "notify.screen.chapterStart"
+  | "notify.screen.aboutPlace";
 
 const hosts = new Set<(key: ScreenNoticeKey) => void>();
 

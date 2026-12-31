@@ -3,6 +3,7 @@
  * `@space/shared/playableEpisodes`, shared with the desktop and web players.
  */
 import type { MediaDetails, MediaSkipMarker } from "@space/shared/libraryTypes";
+import { isSkipMarkerKind } from "@space/shared/skipMarkers";
 import type { SkipMarkerLike } from "./skipMarkers";
 
 type MediaEpisode = MediaDetails["episodes"][number];
@@ -28,7 +29,7 @@ export const selectMarkersForPlayback = (
     )
     .filter(
       (marker) =>
-        (marker.type === "intro" || marker.type === "credits") &&
+        isSkipMarkerKind(marker.type) &&
         Number.isFinite(marker.startSeconds) &&
         Number.isFinite(marker.endSeconds) &&
         marker.endSeconds > marker.startSeconds,

@@ -20,8 +20,8 @@ import { pictureMime } from "@space/shared/coverPicture";
 import jpeg from "jpeg-js";
 import { openCover } from "@space/library-import/covers";
 import { parrotAudioFormatFor } from "../src/audioFormats";
-import { parrotChunkKey, parrotTagsKey, parrotTrackIds } from "../src/ids";
-import { contentPlacementId } from "@space/shared/contentId";
+import { parrotTrackIds } from "../src/ids";
+import { storedFileNames } from "@space/shared/storedNames";
 import { sha256Hex } from "../src/hash";
 import { buildParrotTrackOps } from "../src/trackOps";
 import { PARROT_APP_ID, type ParrotImportProgress, type ParrotImportTransport } from "../src/importer";
@@ -30,7 +30,7 @@ import { getParrotFile, listParrotAlbums, listParrotTracks, openParrotLibrary, s
 import { readParrotTrackInfo } from "../src/readTrack";
 import type { ParrotTrackInfo } from "../src/trackInfo";
 import { applyParrotImportEdit, type ParrotImportEdit } from "../src/importEdit";
-import { PARROT_FIRST_PAYLOAD_PIECE_BYTES, splitParrotOriginal } from "@space/parrot-core";
+import { deleteParrotLeftovers, PARROT_FIRST_PAYLOAD_PIECE_BYTES, splitParrotOriginal } from "@space/parrot-core";
 import { makeAudioFixture, makeCoverPicture, makeTempDir, testLog } from "./helpers";
 
 const log = testLog("PARROT-INGEST-IMPORTER-001");
@@ -149,6 +149,7 @@ describe("importParrotFiles", () => {
   let bigFile: string;
   let bigBytes: Uint8Array;
   const keyBase64 = randomBytes(32).toString("base64");
+  const namesOf = (fileHash: string) => storedFileNames({ libraryKey: Buffer.from(keyBase64, "base64"), appId: PARROT_APP_ID, fileHash });
   const realFetch = globalThis.fetch;
   const networkCalls: string[] = [];
 
@@ -215,18 +216,18 @@ describe("importParrotFiles", () => {
     for (const [index, file] of [nookMp3, nookFlac].entries()) {
       const bytes = new Uint8Array(await fs.readFile(file));
       const fileHash = sha256Hex(bytes);
-      const fileId = `tf-${sha256Hex(fileHash).slice(0, 24)}`;
-      const calls = server.uploads.filter((call) => call.objectKey.startsWith(`${fileId}/`));
+      const names = namesOf(fileHash);
+      const calls = server.uploads.filter((call) => call.options.placementId === names.placementId);
       const split = splitParrotOriginal(bytes, index === 0 ? "mp3" : "flac");
       if (split.kind !== "split") throw new Error(split.reason);
       log(`uploads of ${path.basename(file)}`, { keys: calls.map((call) => call.objectKey), options: calls.map((call) => call.options), plain: bytes.length });
       const pieces = index === 0 ? [split.payload] : [split.header, split.payload];
-      expect(calls.map((call) => call.objectKey)).toEqual([...pieces.map((_, idx) => parrotChunkKey(fileId, idx)), parrotTagsKey(fileId)]);
+      expect(calls.map((call) => call.objectKey)).toEqual([...pieces.map((_, idx) => names.piece("split", idx)), names.tags]);
       for (const call of calls) {
         expect(call.token).toBe(TOKEN);
         expect(call.appId).toBe(PARROT_APP_ID);
         expect(new TextDecoder().decode(call.payload.subarray(0, 4))).toBe("SFV1");
-        expect(call.options).toMatchObject({ placementId: contentPlacementId(PARROT_APP_ID, USER_ID, fileHash), objectNamespace: "media", contentType: "application/octet-stream", clientType: CLIENT_TYPE });
+        expect(call.options).toMatchObject({ objectNamespace: "media", contentType: "application/octet-stream", clientType: CLIENT_TYPE });
       }
       // STOR-USE-02: the song still counts at the size of the file the user picked, spread over what is stored.
       const declared = calls.map(({ options: { counting } }) => {
@@ -260,14 +261,14 @@ describe("importParrotFiles", () => {
       ["Linnet Park", "Meltway", 13, "Nook (Lossless)", "audio/flac"],
     ]);
     const file = getParrotFile(db, tracks[0]!.fileId!);
-    const placementOf = (fileId: string) => server.uploads.find((call) => call.objectKey.startsWith(`${fileId}/`))!.options.placementId;
     log("nook file row", file);
     // The players read header then sound: the stored size is theirs, the user's file size is kept beside it.
     const nookBytes = new Uint8Array(await fs.readFile(nookMp3));
     const nookSplit = splitParrotOriginal(nookBytes, "mp3");
     if (nookSplit.kind !== "split") throw new Error(nookSplit.reason);
-    expect(file!).toMatchObject({ sizeBytes: nookSplit.payload.length, headerBytes: 0, sourceSizeBytes: nookBytes.length, tagsObjectKey: `media/${placementOf(file!.id)}/${parrotTagsKey(file!.id)}` });
-    expect(file!.chunks).toEqual([{ idx: 0, objectKey: `media/${placementOf(file!.id)}/${parrotChunkKey(file!.id, 0)}`, plainOffset: 0, plainSize: file!.sizeBytes }]);
+    const nookNames = namesOf(sha256Hex(nookBytes));
+    expect(file!).toMatchObject({ sizeBytes: nookSplit.payload.length, headerBytes: 0, sourceSizeBytes: nookBytes.length, tagsObjectKey: `media/${nookNames.placementId}/${nookNames.tags}` });
+    expect(file!.chunks).toEqual([{ idx: 0, objectKey: `media/${nookNames.placementId}/${nookNames.piece("split", 0)}`, plainOffset: 0, plainSize: file!.sizeBytes }]);
     db.close();
 
     // PAR-UP-04: the bytes go up as each file is through; `published` counts the library versions (one batch here, PAR-UP-14).
@@ -290,6 +291,7 @@ describe("importParrotFiles", () => {
       bytesDone: bytesTotal,
       bytesTotal,
       published: 1,
+      waiting: false,
     });
     expect(messages.some((message) => message.includes("no library snapshot yet"))).toBe(true);
     expect(messages.some((message) => message.includes("published library snapshot v1"))).toBe(true);
@@ -310,7 +312,7 @@ describe("importParrotFiles", () => {
     log("result", result);
     log("server", server.dump());
     expect(result.imported).toEqual([nookMp3, nookFlac]);
-    expect(server.uploads.map((call) => call.objectKey).some((key) => key.endsWith("/tags"))).toBe(false);
+    expect(server.uploads).toHaveLength(2);
     const db = openParrotLibrary(server.state.dbBytes!);
     for (const track of listParrotTracks(db)) {
       const file = getParrotFile(db, track.fileId!)!;
@@ -343,9 +345,9 @@ describe("importParrotFiles", () => {
     log("server", server.dump());
     expect(result.imported).toEqual([bigFile]);
     const { fileId } = parrotTrackIds({ ...info(bigFile, { title: "Big One" }), fileHash: sha256Hex(bigBytes) });
-    expect(server.uploads.map((call) => call.objectKey)).toEqual([0, 1, 2].map((idx) => parrotChunkKey(fileId, idx)));
-    const placementIds = new Set(server.uploads.map((call) => call.options.placementId));
-    expect(placementIds).toEqual(new Set([contentPlacementId(PARROT_APP_ID, USER_ID, sha256Hex(bigBytes))]));
+    const names = namesOf(sha256Hex(bigBytes));
+    expect(server.uploads.map((call) => call.objectKey)).toEqual([0, 1, 2].map((idx) => names.piece("split", idx)));
+    expect(new Set(server.uploads.map((call) => call.options.placementId))).toEqual(new Set([names.placementId]));
     const plain = server.uploads.map((call) => decryptMediaObject(call.payload, keyBase64));
     const last = bigBytes.length - FIRST - CHUNK;
     expect(plain.map((part) => part.length)).toEqual([FIRST, CHUNK, last]);
@@ -382,7 +384,7 @@ describe("importParrotFiles", () => {
     // Three chunks: three lanes, all in flight at once, one object each.
     expect(server.peak.inFlight).toBe(3);
     expect(server.sessions).toEqual(
-      [1, 2, 3].map(() => ({ placementId: contentPlacementId(PARROT_APP_ID, USER_ID, fileHash), clientType: CLIENT_TYPE, appId: PARROT_APP_ID, objects: 1, closed: true }))
+      [1, 2, 3].map(() => ({ placementId: namesOf(fileHash).placementId, clientType: CLIENT_TYPE, appId: PARROT_APP_ID, objects: 1, closed: true }))
     );
   });
 
@@ -399,15 +401,15 @@ describe("importParrotFiles", () => {
     });
     expect(result.imported).toEqual([bigFile]);
     expect(server.sessions).toEqual([]);
-    const { fileId } = parrotTrackIds({ ...info(bigFile, { title: "Big One" }), fileHash: sha256Hex(bigBytes) });
-    expect(server.uploads.map((call) => call.objectKey)).toEqual([0, 1, 2].map((idx) => parrotChunkKey(fileId, idx)));
-    expect(server.uploads.every((call) => call.options.placementId === contentPlacementId(PARROT_APP_ID, USER_ID, sha256Hex(bigBytes)))).toBe(true);
+    const names = namesOf(sha256Hex(bigBytes));
+    expect(server.uploads.map((call) => call.objectKey)).toEqual([0, 1, 2].map((idx) => names.piece("whole", idx)));
+    expect(server.uploads.every((call) => call.options.placementId === names.placementId)).toBe(true);
   });
 
   it("fails the file when one chunk fails, stops the other lanes and closes every session", async () => {
     const server = createFakeServer();
-    const { fileId } = parrotTrackIds({ ...info(bigFile, { title: "Big One" }), fileHash: sha256Hex(bigBytes) });
-    server.state.failUpload = (objectKey) => objectKey === parrotChunkKey(fileId, 1);
+    const refused = namesOf(sha256Hex(bigBytes)).piece("whole", 1);
+    server.state.failUpload = (objectKey) => objectKey === refused;
     const result = await importParrotFiles([bigFile, nookMp3], {
       token: TOKEN,
       userId: USER_ID,
@@ -417,10 +419,35 @@ describe("importParrotFiles", () => {
       readInfo: async (file) => info(file, { title: file === bigFile ? "Big One" : "Nook" }),
     });
     log("result", result, "sessions", server.sessions);
-    expect(result.failed).toEqual([{ file: bigFile, error: `upload refused: ${parrotChunkKey(fileId, 1)}` }]);
+    expect(result.failed).toEqual([{ file: bigFile, error: `upload refused: ${refused}` }]);
     expect(result.imported).toEqual([nookMp3]);
     expect(server.sessions.every((session) => session.closed)).toBe(true);
     expect(listParrotTracks(openParrotLibrary(server.state.dbBytes!)).map((track) => track.title)).toEqual(["Nook"]);
+  });
+
+  it("waits for a lost connection instead of failing the songs @req INGS-RESUME-01[parrot]", async () => {
+    const server = createFakeServer();
+    server.state.failUpload = () => {
+      if (server.uploads.length <= 20) throw new Error("fetch failed");
+      return false;
+    };
+    const waiting: boolean[] = [];
+    const result = await importParrotFiles([bigFile, nookMp3], {
+      token: TOKEN,
+      userId: USER_ID,
+      libraryKeyBase64: keyBase64,
+      clientType: CLIENT_TYPE,
+      transport: server.transport,
+      retryWait: async () => {},
+      onProgress: (progress) => {
+        if (waiting.at(-1) !== progress.waiting) waiting.push(progress.waiting);
+      },
+      readInfo: async (file) => info(file, { title: file === bigFile ? "Big One" : "Nook" }),
+    });
+    log("result", result, "waiting", waiting);
+    expect(result.failed).toEqual([]);
+    expect([...result.imported].sort()).toEqual([bigFile, nookMp3].sort());
+    expect(waiting).toEqual([false, true, false]);
   });
 
   it("skips files already in the library when the import runs again", async () => {
@@ -478,14 +505,12 @@ describe("importParrotFiles", () => {
     const server = createFakeServer();
     const files = [nookMp3, nookFlac];
     const events: string[] = [];
-    const ids = await Promise.all(
-      files.map(async (file) => parrotTrackIds({ ...info(file, { number: files.indexOf(file) + 1 }), fileHash: sha256Hex(new Uint8Array(await fs.readFile(file))) }).fileId)
-    );
+    const { placementId: secondPlacement } = namesOf(sha256Hex(new Uint8Array(await fs.readFile(nookFlac))));
     // The first song's upload waits until the second is uploading: run one after the other, the import never ends.
     const secondUploading = Promise.withResolvers<void>();
     const upload: typeof server.transport.upload = async (token, objectKey, payload, options, appId) => {
-      events.push(`upload ${objectKey.split("/")[0]}`);
-      if (objectKey.startsWith(ids[1]!)) secondUploading.resolve();
+      events.push(`upload ${objectKey}`);
+      if (options?.placementId === secondPlacement) secondUploading.resolve();
       else await secondUploading.promise;
       return server.transport.upload(token, objectKey, payload, options, appId);
     };
@@ -536,7 +561,8 @@ describe("importParrotFiles", () => {
     const server = createFakeServer();
     const missing = path.join(root, "gone.mp3");
     // Only the big file has a third piece: the small FLAC is now its header plus one sound piece (PAR-FMT-01).
-    server.state.failUpload = (objectKey) => objectKey.endsWith("chunk-00002");
+    const third = namesOf(sha256Hex(bigBytes)).piece("whole", 2);
+    server.state.failUpload = (objectKey) => objectKey === third;
     const result = await importParrotFiles([nookMp3, missing, bigFile, nookFlac], {
       token: TOKEN,
       userId: USER_ID,
@@ -582,6 +608,76 @@ describe("importParrotFiles", () => {
       "Linnet Park / Meltway / 13 Nook (Lossless)",
       "Linnet Park / Other / 1 From Phone",
     ]);
+  });
+
+  // @req PRIV-SRV-06: an older Parrot names the pieces of a file another way. Both devices adding the same file must
+  // end with one song, and with nothing left in storage.
+  it("keeps one song when an older Parrot added the same file meanwhile, and the clean-up removes the pieces no song uses", async () => {
+    const options = { token: TOKEN, userId: USER_ID, libraryKeyBase64: keyBase64, clientType: CLIENT_TYPE };
+    const older = createFakeServer();
+    await importParrotFiles([nookMp3], { ...options, transport: older.transport });
+    const oldKey = "media/22222222-2222-4222-8222-222222222222/tf-0123/chunk-00000";
+    const olderDb = openParrotLibrary(older.state.dbBytes);
+    olderDb.exec(`UPDATE track_file_chunks SET object_key = '${oldKey}'`);
+    const olderBytes = serializeParrotLibrary(olderDb);
+    olderDb.close();
+
+    const server = createFakeServer();
+    server.state.conflictOnce = () => {
+      server.state.version = 1;
+      server.state.dbBytes = olderBytes;
+      server.objects.set(oldKey, older.uploads[0]!.payload);
+    };
+    const result = await importParrotFiles([nookMp3], { ...options, transport: server.transport });
+    log("result", result);
+    log("server", server.dump());
+    expect(result.failed).toEqual([]);
+    expect(server.dump().tracks).toEqual(["Linnet Park / Meltway / 13 Nook"]);
+    const db = openParrotLibrary(server.state.dbBytes);
+    const query: ParrotLibraryQuery = <Row,>(sql: string, params: readonly (string | number | null)[] = []) => db.prepare(sql).all(...params) as Row[];
+    const bytes = new Uint8Array(await fs.readFile(nookMp3));
+    const names = namesOf(sha256Hex(bytes));
+    const newKey = `media/${names.placementId}/${names.piece("whole", 0)}`;
+    expect(query<{ k: string }>("SELECT object_key AS k FROM track_file_chunks")).toEqual([{ k: newKey }]);
+    // The song plays from the pieces it names.
+    expect(sha256Hex(decryptMediaObject(server.objects.get(newKey)!, keyBase64))).toBe(sha256Hex(bytes));
+
+    expect(server.objects.size).toBe(2);
+    const day = 24 * 60 * 60 * 1000;
+    const cleanAfter = (days: number) =>
+      deleteParrotLeftovers({
+        listStored: async () => [...server.objects.keys()].map((key) => ({ key, updatedAt: new Date(0).toISOString() })),
+        serverVersion: async () => server.state.version,
+        openVersion: () => server.state.version,
+        query,
+        remove: async (keys) => keys.forEach((key) => server.objects.delete(key)),
+        now: () => days * day,
+      });
+    expect(await cleanAfter(6)).toMatchObject({ deleted: 0, protectedCount: 1 });
+    expect(await cleanAfter(8)).toMatchObject({ deleted: 1 });
+    expect([...server.objects.keys()]).toEqual([newKey]);
+    db.close();
+  });
+
+  // @req PRIV-SRV-06: the names follow the library key, so another key gives other names.
+  it("stores a file half sent under an earlier library key again, whole, as one song", async () => {
+    const server = createFakeServer();
+    const options = { token: TOKEN, userId: USER_ID, clientType: CLIENT_TYPE, transport: server.transport, readInfo: async (file: string) => info(file, { title: "Big One" }) };
+    const third = namesOf(sha256Hex(bigBytes)).piece("whole", 2);
+    server.state.failUpload = (objectKey) => objectKey === third;
+    expect((await importParrotFiles([bigFile], { ...options, libraryKeyBase64: keyBase64 })).failed).toHaveLength(1);
+    const newKey = randomBytes(32).toString("base64");
+    expect(await importParrotFiles([bigFile], { ...options, libraryKeyBase64: newKey })).toMatchObject({ imported: [bigFile], failed: [] });
+    const db = openParrotLibrary(server.state.dbBytes);
+    const tracks = listParrotTracks(db);
+    expect(tracks).toHaveLength(1);
+    const pieces = getParrotFile(db, tracks[0]!.fileId!)!.chunks.map(({ objectKey }) => decryptMediaObject(server.objects.get(objectKey)!, newKey));
+    db.close();
+    expect(Buffer.concat(pieces).equals(Buffer.from(bigBytes))).toBe(true);
+    // A song the library holds is known by its content, whatever key named its pieces.
+    const uploads = server.uploads.length;
+    expect(await importParrotFiles([bigFile], { ...options, libraryKeyBase64: randomBytes(32).toString("base64") })).toMatchObject({ skipped: [bigFile] });
+    expect(server.uploads).toHaveLength(uploads);
   });
 
   // @bugfix: a between-songs publish that met other saves twice counted its song as failed ("13 imported, 1 failed",

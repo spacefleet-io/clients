@@ -1,4 +1,5 @@
 import { MetadataUnavailableError } from "@space/metadata-client";
+import { SKIP_SOURCE_USER } from "@space/shared/skipMarkers";
 import type { MediaDetails, MediaRow } from "@/lib/libraryDb";
 import {
   EXTERNAL_SKIP_MARKER_FETCH_KIND,
@@ -17,16 +18,17 @@ import {
 
 /**
  * PLAY-NEXT-02 backfill: TV episodes already in the library with a file but no
- * service marker get their intro/credits fetched once, in the background,
+ * service marker get their skip times fetched once, in the background,
  * through the metadata service (META-SKIP-01; the desktop never calls a source itself),
  * so TV and mobile (which read markers from the synced library and never call
  * a source) can offer "Skip intro". Episodes imported before the import path
  * carried markers to the runtime are the main target.
  *
- * An episode is skipped when it already has a service-fetched marker,
- * or when the show cache / per-episode fetch rows record a hit or a miss for
- * it. A cached hit whose markers never reached the episode is written from the
- * cache without asking the metadata service again.
+ * An episode with a service answer in the show cache or the per-episode fetch
+ * rows waits (META-SKIP-03). Markers without such an answer date from the
+ * earlier cache format, which had one intro and one credits at most: that
+ * episode is asked once more. A cached hit whose markers never all reached the
+ * episode is written from the cache without asking the metadata service again.
  */
 
 /** Same freshness rule as the import window's show cache read. */
@@ -99,15 +101,15 @@ export const pickShowSkipCache = (rows: SkipAnalysisRow[], nowMs: number): ShowS
 
 /**
  * META-SKIP-02 timing: Skip times are added by a community, often days after an episode airs, so an
- * empty answer is asked again after 1 day and a partial one (intro or credits only) after 7 days. An episode
- * with both an intro and a credits marker is never asked again.
+ * empty answer is asked again after 1 day and a partial one (no intro or no credits) after 7 days. An episode
+ * with both an intro and a credits marker from an answer in the current format is never asked again.
  */
 export const SKIP_BACKFILL_MISS_RETRY_MS = 24 * 60 * 60 * 1000;
 export const SKIP_BACKFILL_PARTIAL_RETRY_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Episodes of one show that need markers: they have a file, no complete
- * (intro + credits) service markers, and no answer recent enough to wait on
+ * (intro + credits) answer in the current format, and none recent enough to wait on
  * (see SKIP_BACKFILL_MISS_RETRY_MS / SKIP_BACKFILL_PARTIAL_RETRY_MS).
  */
 export const selectSkipBackfillEpisodes = (
@@ -123,8 +125,14 @@ export const selectSkipBackfillEpisodes = (
     fileIdsByKey.set(key, [...(fileIdsByKey.get(key) ?? []), file.id]);
   }
   const serviceTypesByEpisode = new Map<string, Set<string>>();
+  const serviceCountByKind = new Map<string, number>();
+  const userKinds = new Set<string>();
   for (const marker of details.skipMarkers) {
-    if (marker.episodeId === null || !isServiceSkipMarkerSource(marker.source)) continue;
+    if (marker.episodeId === null) continue;
+    const episodeKind = `${marker.episodeId}:${marker.type}`;
+    if (marker.source === SKIP_SOURCE_USER) userKinds.add(episodeKind);
+    if (!isServiceSkipMarkerSource(marker.source)) continue;
+    serviceCountByKind.set(episodeKind, (serviceCountByKind.get(episodeKind) ?? 0) + 1);
     const types = serviceTypesByEpisode.get(marker.episodeId) ?? new Set<string>();
     types.add(marker.type);
     serviceTypesByEpisode.set(marker.episodeId, types);
@@ -140,6 +148,13 @@ export const selectSkipBackfillEpisodes = (
       lastFetchByEpisode.set(row.episodeId, { status: row.payload.status, fetchedAtMs });
     }
   }
+  // A kind the user edited is theirs for good (PLAY-SKIP-08): the cache has nothing to add to it.
+  const cacheAddsMarkers = (episodeId: string, cached: ShowSkipMarker[]) =>
+    cached.some((marker) => {
+      const episodeKind = `${episodeId}:${marker.type}`;
+      if (userKinds.has(episodeKind)) return false;
+      return (serviceCountByKind.get(episodeKind) ?? 0) < cached.filter((other) => other.type === marker.type).length;
+    });
   const cacheStatusByKey = new Map(
     (showCache?.coverage ?? []).map((entry) => [showEpisodeKey(entry.seasonNumber, entry.episodeNumber), entry.status] as const),
   );
@@ -151,14 +166,14 @@ export const selectSkipBackfillEpisodes = (
     const fileIds = fileIdsByKey.get(key);
     if (!fileIds || fileIds.length === 0) continue;
     const types = serviceTypesByEpisode.get(episode.id) ?? new Set<string>();
-    if (types.has("intro") && types.has("credits")) continue;
+    const lastFetch = lastFetchByEpisode.get(episode.id);
     const cachedStatus = cacheStatusByKey.get(key);
     const cachedMarkers = showCache?.markersByEpisode[key] ?? null;
-    if (types.size === 0 && cachedStatus === "hit" && cachedMarkers && cachedMarkers.length > 0) {
+    if ((types.size === 0 || !lastFetch) && cachedStatus === "hit" && cachedMarkers && cacheAddsMarkers(episode.id, cachedMarkers)) {
       selected.push({ episodeId: episode.id, seasonNumber: episode.seasonNumber, episodeNumber: episode.episodeNumber, durationSeconds: null, cachedMarkers });
       continue;
     }
-    const lastFetch = lastFetchByEpisode.get(episode.id);
+    if ((lastFetch || cachedStatus) && types.has("intro") && types.has("credits")) continue;
     const lastAskedMs = lastFetch?.fetchedAtMs ?? (cachedStatus && Number.isFinite(cacheFetchedAtMs) ? cacheFetchedAtMs : null);
     if (lastAskedMs !== null) {
       const lastAnswerEmpty = types.size === 0 && (lastFetch ? lastFetch.status === "miss" : cachedStatus === "miss");

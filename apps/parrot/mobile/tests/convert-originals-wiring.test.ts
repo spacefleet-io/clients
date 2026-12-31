@@ -21,6 +21,7 @@ import type * as ParrotCore from "@space/parrot-core";
 import { createParrotOp, type ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import { PARROT_LIBRARY_MIGRATIONS, PARROT_LIBRARY_SCHEMA_VERSION } from "@space/parrot-library-db-definition/migrations";
 import { buildMediaObjectKey } from "@space/shared/storagePlacement";
+import { convertedNames } from "@space/shared/storedNames";
 import { decryptMediaObject, encryptMediaObject } from "@space/media-crypto";
 
 const T = "[PARROT-MOBILE-CONVERT-WIRING-001]";
@@ -44,6 +45,7 @@ const state = vi.hoisted(() => ({
   deleting: async () => undefined as void,
 }));
 
+vi.mock("@space/mobile-upload/deflate", async () => ({ nativeDeflateCodec: (await import("@space/mobile-shell/libraryOps")).fflateCodec }));
 vi.mock("react-native-quick-crypto", async () => ({ default: await vi.importActual("node:crypto") }));
 vi.mock("react-native-fs", () => ({
   default: {
@@ -109,7 +111,7 @@ vi.mock("@space/sdk", async (importOriginal) => ({
   unwrap: async <R,>(call: Promise<{ data: R }>) => (await call).data,
 }));
 vi.mock("@space/mobile-shell/librarySnapshot", () => ({
-  openRemoteLibrarySnapshot: async () => ({ dbBytes: new Uint8Array([1]), snapshotVersion: 7 }),
+  openRemoteLibrarySnapshot: async () => ({ dbBytes: new Uint8Array(100), snapshotVersion: 7 }),
 }));
 vi.mock("@space/mobile-shell/libraryEnvelope", () => ({
   decryptBytesToBytes: async (_key: string, bytes: Uint8Array) => bytes,
@@ -260,7 +262,8 @@ describe("the phone's split-originals conversion", () => {
     const pieces = state.uploads.filter((u) => u.options.objectNamespace === "media");
     expect(pieces.length).toBeGreaterThan(0);
     for (const { key, options } of pieces) {
-      expect(key.startsWith(`media/${PLACEMENT}/tf-1/split-`)).toBe(true);
+      expect(key.startsWith(`media/${PLACEMENT}/`)).toBe(true);
+      expect(key).not.toContain("tf-1");
       expect(options).toMatchObject({ placementId: PLACEMENT, counting: { role: "source" } });
     }
     console.info(T, "phase: published once through the queue, the plan run again on the 409's library");
@@ -268,7 +271,7 @@ describe("the phone's split-originals conversion", () => {
     expect(state.saves).toEqual(["1 op(s) converting a song stored whole: track_file.upsert"]);
     expect(state.version).toBe(9);
     console.info(T, "phase: the library names the new pieces and plays the same sound");
-    expect(chunkKeys().every((key) => key.includes("/tf-1/split-"))).toBe(true);
+    expect(chunkKeys().every((key) => pieces.some((piece) => piece.key === key))).toBe(true);
     expect(fileRow()).toMatchObject({ source_size_bytes: SONG.length });
     const played = playedBytes();
     expect(played.length).toBeGreaterThan(0);
@@ -314,9 +317,11 @@ describe("the phone's split-originals conversion", () => {
     log("resumed pass", { report: second.report, uploads: state.uploads.map((u) => u.key), chunks: chunkKeys() });
     expect(second.report).toMatchObject({ converted: 1, failed: 0, stopped: false });
     expect(chunkKeys()[0], "the piece stored before the stop is the one published").toBe(firstKey);
-    expect(chunkKeys().every((key) => key.includes(`/split-${pending!.attempt}-`))).toBe(true);
+    const names = convertedNames(pending!.attempt);
+    expect(chunkKeys()).toEqual(chunkKeys().map((_, idx) => buildMediaObjectKey(PLACEMENT, names.piece(idx))));
     const tagsKey = fileRow().tags_object_key;
-    expect([...state.store.keys()].filter((key) => key.includes("/split-")).sort()).toEqual([...chunkKeys(), ...(tagsKey ? [tagsKey] : [])].sort());
+    const pieces = [...state.store.keys()].filter((key) => key.startsWith(`media/${PLACEMENT}/`));
+    expect(pieces.sort()).toEqual([...chunkKeys(), ...(tagsKey ? [tagsKey] : [])].sort());
     expect(playedBytes().length).toBeGreaterThan(0);
   });
 

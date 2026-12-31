@@ -3,6 +3,7 @@ import {
   SKIP_SOURCE_DETECTED,
   SKIP_SOURCE_USER,
   mergeSkipMarkersByPriority,
+  nearestSkipMarker,
   planSkipFix,
   preselectSkipFixScope,
   readSkipFixPayload,
@@ -52,6 +53,31 @@ describe("mergeSkipMarkersByPriority", () => {
     log("after service fetch", service);
     expect(service).toEqual([{ type: "credits", startSeconds: 1000, endSeconds: 1290, source: "metadata" }]);
     expect(mergeSkipMarkersByPriority(merged, [{ type: "intro", startSeconds: 0, endSeconds: 30, source: "metadata" }])).toEqual(merged);
+  });
+
+  it("several segments of a kind are kept or replaced as a set, recap and preview included", () => {
+    const service = [
+      { type: "recap" as const, startSeconds: 0, endSeconds: 30, source: "metadata" },
+      { type: "intro" as const, startSeconds: 30, endSeconds: 90, source: "metadata" },
+      { type: "intro" as const, startSeconds: 1000, endSeconds: 1060, source: "metadata" },
+      { type: "preview" as const, startSeconds: 1300, endSeconds: 1330, source: "metadata" },
+    ];
+    const detected = [{ type: "intro" as const, startSeconds: 31, endSeconds: 88, source: SKIP_SOURCE_DETECTED }];
+    log("segments after detection", mergeSkipMarkersByPriority(service, detected));
+    expect(mergeSkipMarkersByPriority(service, detected)).toEqual(service);
+    expect(mergeSkipMarkersByPriority(detected, service)).toEqual(service);
+    const user = [{ type: "intro" as const, startSeconds: 35, endSeconds: 91, source: SKIP_SOURCE_USER }];
+    expect(mergeSkipMarkersByPriority(user, service)).toEqual([service[0], user[0], service[3]]);
+  });
+
+  it("nearestSkipMarker picks the segment an edit is about", () => {
+    const spans = [
+      { startSeconds: 0, endSeconds: 59 },
+      { startSeconds: 1270, endSeconds: 1360 },
+    ];
+    expect(nearestSkipMarker(spans, { startSeconds: 1200, endSeconds: 1350 })).toBe(spans[1]);
+    expect(nearestSkipMarker(spans, { startSeconds: 10, endSeconds: 70 })).toBe(spans[0]);
+    expect(nearestSkipMarker([], { startSeconds: 10, endSeconds: 70 })).toBeNull();
   });
 
   it("a new user fix replaces the previous one", () => {

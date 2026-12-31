@@ -92,22 +92,23 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const render = async (visible = true) => {
+const card = (visible: boolean) => (
+  <MobileSearchOverlay<Item>
+    visible={visible}
+    onClose={() => events.push("close")}
+    strings={strings}
+    groups={groups}
+    describe={(item) =>
+      item.kind === "artist"
+        ? { key: item.name, title: item.name }
+        : { key: item.song.id, title: item.song.title, subtitle: item.song.artist, onLongPress: () => events.push(`hold:${item.song.id}`) }
+    }
+    onSelect={(item, group) => events.push(`select:${group}:${item.kind === "artist" ? item.name : item.song.id}`)}
+  />
+);
+const render = async () => {
   await act(async () => {
-    renderer = create(
-      <MobileSearchOverlay<Item>
-        visible={visible}
-        onClose={() => events.push("close")}
-        strings={strings}
-        groups={groups}
-        describe={(item) =>
-          item.kind === "artist"
-            ? { key: item.name, title: item.name }
-            : { key: item.song.id, title: item.song.title, subtitle: item.song.artist, onLongPress: () => events.push(`hold:${item.song.id}`) }
-        }
-        onSelect={(item, group) => events.push(`select:${group}:${item.kind === "artist" ? item.name : item.song.id}`)}
-      />
-    );
+    renderer = create(card(true));
   });
   return renderer!;
 };
@@ -199,6 +200,24 @@ describe("MobileSearchOverlay (UX-PHONE-12)", () => {
     await act(async () => byId(tree, "search-overlay-close")[0]!.props.onPress());
     log("events", events);
     expect(events).toEqual(["close", "select:artists:Nova", "close", "close"]);
+  });
+
+  // @bugfix @regression-proof (#9054): on the iPhone the words of the last search were still there after a result was
+  // opened. The field can send its text once more while the card goes away, after the card has emptied it.
+  it("opens empty, also when the field sent its words again while the last card closed", async () => {
+    const tree = await render();
+    await type(tree, "nova");
+    await act(async () => tree.update(card(false)));
+    await type(tree, "nova");
+    await act(async () => tree.update(card(true)));
+    const value: unknown = byId(tree, "search-overlay-input")[0]!.props.value;
+    log("reopened", { value, groups: testIds(tree, "search-group-") });
+    expect(value).toBe("");
+    expect(testIds(tree, "search-group-")).toEqual([]);
+    expect(textOf(byId(tree, "search-overlay-message")[0]!)).toBe(strings.hint);
+    await type(tree, "linnet");
+    expect(byId(tree, "search-overlay-input")[0]!.props.value).toBe("linnet");
+    expect(testIds(tree, "search-group-")).toEqual(["search-group-artists", "search-group-songs"]);
   });
 
   // @req PAR-CARD-02[parrot]: a song result held down opens the song's sheet (with Add to queue); results without a

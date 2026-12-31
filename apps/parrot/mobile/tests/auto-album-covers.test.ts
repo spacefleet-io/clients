@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
 }));
 const log = (step: string, detail: unknown) => console.info(`[PARROT-MOBILE-AUTO-ALBUM-COVERS-001] ${step}`, JSON.stringify(detail));
 
+vi.mock("@space/mobile-upload/deflate", async () => ({ nativeDeflateCodec: (await import("@space/mobile-shell/libraryOps")).fflateCodec }));
 vi.mock("react-native-quick-crypto", async () => ({ default: await vi.importActual("node:crypto") }));
 vi.mock("react-native-fs", () => ({
   default: {
@@ -70,7 +71,7 @@ vi.mock("@space/shared/api", () => ({
   },
 }));
 vi.mock("@space/mobile-shell/librarySnapshot", () => ({
-  openRemoteLibrarySnapshot: async () => ({ dbBytes: new Uint8Array([1]), snapshotVersion: 7 }),
+  openRemoteLibrarySnapshot: async () => ({ dbBytes: new Uint8Array(100), snapshotVersion: 7 }),
 }));
 vi.mock("@space/mobile-shell/libraryEnvelope", () => ({
   decryptBytesToBytes: async (_key: string, bytes: Uint8Array) => bytes,

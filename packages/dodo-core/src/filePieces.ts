@@ -97,12 +97,14 @@ export const openFilePieces = ({ file, wanted, keeping, mayDownload, download, u
     return { plain, written: keeping.write(objectKey, sealed) };
   };
 
-  /** Asked for twice at the same time, a piece is loaded once. */
+  /** Asked for twice before it is kept here, a piece is loaded once: until then it can be read from nowhere else. */
   const piece = (objectKey: string) => {
     const known = onTheirWay.get(objectKey);
     if (known) return known;
-    const loading = load(objectKey).finally(() => onTheirWay.delete(objectKey));
+    const loading = load(objectKey);
     onTheirWay.set(objectKey, loading);
+    const forget = () => void onTheirWay.delete(objectKey);
+    loading.then(({ written }) => written).then(forget, forget);
     return loading;
   };
 

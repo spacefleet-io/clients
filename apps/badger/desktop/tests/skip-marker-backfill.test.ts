@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 import { MetadataUnavailableError } from "@space/metadata-client";
 import type { MediaDetails, MediaRow, MediaSkipMarker } from "@space/shared/libraryTypes";
-import { mergeSkipMarkersByPriority } from "@space/shared/skipMarkers";
+import { mergeSkipMarkersByPriority, type SkipMarkerKind } from "@space/shared/skipMarkers";
 import {
   EXTERNAL_SKIP_MARKER_FETCH_KIND,
   EXTERNAL_SKIP_MARKER_SHOW_KIND,
@@ -93,7 +93,7 @@ const showDetails = (row: MediaRow, episodes: number, withFiles: number[], skipM
   hasLocalFiles: false,
 });
 
-const storedMarker = (mediaId: string, episodeId: string, source: string, type: "intro" | "credits" = "intro"): MediaSkipMarker => ({
+const storedMarker = (mediaId: string, episodeId: string, source: string, type: SkipMarkerKind = "intro"): MediaSkipMarker => ({
   id: `${episodeId}-${type}-${source}`,
   mediaId,
   episodeId,
@@ -195,6 +195,7 @@ describe("selectSkipBackfillEpisodes", () => {
       markersByEpisode: {},
     });
     const fetchRows: SkipAnalysisRow[] = [
+      { episodeId: "lodgers-ep2", payload: { provider: "metadata-v1", status: "hit", fetchedAt: new Date(NOW).toISOString() }, updatedAt: "" },
       { episodeId: "lodgers-ep5", payload: { provider: "metadata-v1", status: "hit", fetchedAt: new Date(NOW).toISOString() }, updatedAt: "" },
     ];
     const selected = selectSkipBackfillEpisodes(details, cache, fetchRows, NOW);
@@ -203,6 +204,45 @@ describe("selectSkipBackfillEpisodes", () => {
     // ep4: cached miss 1 s ago. ep5: per-episode answer just now. ep6: no file.
     expect(selected.map((e) => e.episodeId)).toEqual(["lodgers-ep1", "lodgers-ep3"]);
     expect(selected[0]).toMatchObject({ seasonNumber: 1, episodeNumber: 1, durationSeconds: 1371, cachedMarkers: null });
+  });
+
+  it("complete markers without an answer in the current format are asked once more", () => {
+    const details = showDetails(row, 1, [1], [
+      storedMarker("lodgers", "lodgers-ep1", "metadata", "intro"),
+      storedMarker("lodgers", "lodgers-ep1", "metadata", "credits"),
+    ]);
+    const before = selectSkipBackfillEpisodes(details, null, [], NOW);
+    const answered: SkipAnalysisRow = {
+      episodeId: "lodgers-ep1",
+      payload: { provider: "metadata-v1", status: "hit", fetchedAt: new Date(NOW).toISOString() },
+      updatedAt: "",
+    };
+    const after = selectSkipBackfillEpisodes(details, null, [answered], NOW + 300 * 24 * 60 * 60 * 1000);
+    console.info(`${P}:format-upgrade before=${JSON.stringify(before)} after=${JSON.stringify(after)}`);
+    expect(before.map((e) => e.episodeId)).toEqual(["lodgers-ep1"]);
+    expect(after).toEqual([]);
+  });
+
+  it("a cached hit with more segments than stored is written without a request; the user's intros are left alone", () => {
+    const second: ShowSkipMarker = { ...intro, startSeconds: 1270, endSeconds: 1360 };
+    const cache = createShowSkipCachePayload({
+      showCatalogId: 901668,
+      fetchedAt: new Date(NOW - 1000).toISOString(),
+      coverage: [
+        { seasonNumber: 1, episodeNumber: 1, status: "hit", markerTypes: ["intro"] },
+        { seasonNumber: 1, episodeNumber: 2, status: "hit", markerTypes: ["intro"] },
+      ],
+      markersByEpisode: { "1:1": [intro, second], "1:2": [intro, second] },
+    });
+    const details = showDetails(row, 2, [1, 2], [
+      storedMarker("lodgers", "lodgers-ep1", "metadata"),
+      storedMarker("lodgers", "lodgers-ep2", "user"),
+    ]);
+    const selected = selectSkipBackfillEpisodes(details, cache, [], NOW);
+    console.info(`${P}:more-segments=${JSON.stringify(selected)}`);
+    expect(selected).toEqual([
+      { episodeId: "lodgers-ep1", seasonNumber: 1, episodeNumber: 1, durationSeconds: null, cachedMarkers: [intro, second] },
+    ]);
   });
 
   it("a cached hit whose markers never reached the episode is written from the cache", () => {

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SearchPalette, useSearchPaletteShortcut, type SearchPaletteItem } from "../src/search-palette";
+import { createFuzzyIndex } from "@space/shared/fuzzySearch";
+import { GroupedSearchPalette, SearchPalette, useSearchPaletteShortcut, type SearchPaletteItem } from "../src/search-palette";
 
 const log = (msg: string) => console.info(`[search-palette.test] ${msg}`);
 
@@ -115,5 +116,81 @@ describe("SearchPalette (UX-SEARCH-01)", () => {
     log(`default: opened ${plain.mock.calls.length} times, Ctrl+F default prevented ${browserFind.defaultPrevented}`);
     expect(plain).not.toHaveBeenCalled();
     expect(browserFind.defaultPrevented).toBe(false);
+  });
+});
+
+/**
+ * @level component
+ * @why Dodo's search answers in three groups (DODO-LIB-09): one mixed list hides an author among their books.
+ */
+describe("GroupedSearchPalette (DODO-LIB-09)", () => {
+  afterEach(cleanup);
+
+  const books = Array.from({ length: 70 }, (_, i) => `Moon ${i + 1}`);
+  const groups = [
+    { id: "books", title: "Books", index: createFuzzyIndex(books, (name) => [name]) },
+    { id: "authors", title: "Authors", index: createFuzzyIndex(["Ann Moon", "Jules Verne"], (name) => [name]) },
+  ];
+  const headings = () => screen.queryAllByTestId("search-palette-group").map((row) => row.textContent);
+  const more = () => screen.queryAllByTestId("search-palette-more").map((row) => row.textContent);
+  const show = (onSelect = vi.fn()) => {
+    const onOpenChange = vi.fn();
+    render(
+      <GroupedSearchPalette open onOpenChange={onOpenChange} groups={groups} describe={(name) => ({ key: name, title: name })} labels={labels} more="{{count}} more" onSelect={onSelect} />,
+    );
+    return { onSelect, onOpenChange, input: screen.getByTestId("search-palette-input") };
+  };
+
+  // @req UX-SEARCH-01[dodo]
+  it("shows a few of each kind under its name, and the arrows go from one group to the next", () => {
+    const { onSelect, input } = show();
+    fireEvent.change(input, { target: { value: "moon" } });
+    log(`groups ${JSON.stringify(headings())}, ${rows().length} rows, ${JSON.stringify(more())}`);
+    expect(headings()).toEqual(["Books", "Authors"]);
+    expect(rows()).toHaveLength(6);
+    expect(more()).toEqual(["65 more"]);
+    // Past the five books and their "65 more" row.
+    for (let i = 0; i < 6; i++) fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledWith("Ann Moon");
+    fireEvent.change(input, { target: { value: "jules vrene" } });
+    expect(headings()).toEqual(["Authors"]);
+  });
+
+  // @req DODO-OFFL-03
+  it("a row that cannot open is greyed out, and neither a click nor Enter chooses it", () => {
+    const onSelect = vi.fn();
+    const onOpenChange = vi.fn();
+    render(
+      <GroupedSearchPalette open onOpenChange={onOpenChange} groups={groups} describe={(name) => ({ key: name, title: name, unavailable: name !== "Ann Moon" })} labels={labels} more="{{count}} more" onSelect={onSelect} />,
+    );
+    const input = screen.getByTestId("search-palette-input");
+    fireEvent.change(input, { target: { value: "moon" } });
+    const [first] = screen.getAllByTestId("search-palette-result");
+    expect(first!.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(first!);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    const author = screen.getByRole("option", { name: "Ann Moon" });
+    expect(author.getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(author);
+    expect(onSelect).toHaveBeenCalledWith("Ann Moon");
+  });
+
+  // @req UX-SEARCH-01[dodo]
+  it("the last row of a group brings its other matches and keeps the palette open; the next key starts over", () => {
+    const { onSelect, onOpenChange, input } = show();
+    fireEvent.change(input, { target: { value: "moon" } });
+    for (let i = 0; i < 5; i++) fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(more()).toEqual(["15 more"]);
+    fireEvent.click(screen.getByTestId("search-palette-more"));
+    expect(more()).toEqual([]);
+    expect(rows()).toHaveLength(71);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "moon " } });
+    expect(more()).toEqual(["65 more"]);
   });
 });

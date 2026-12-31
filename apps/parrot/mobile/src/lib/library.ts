@@ -13,7 +13,8 @@ import {
   getLibraryMeta,
   listStorageObjectsByApp,
 } from "@space/shared/api";
-import { storeSealedPicture, storeSealedPiece, type SealedPieceOptions } from "@space/mobile-upload/storage";
+import { nativeDeflateCodec } from "@space/mobile-upload/deflate";
+import { openSealedPieceStore, storeSealedPicture, storeSealedPiece } from "@space/mobile-upload/storage";
 import { parrotLibraryMigrationStatements } from "@space/parrot-library-db-definition/migrations";
 import { PARROT_OP_STREAM_VERSION, parseParrotTracklist, type ParrotLibraryOp, type ParrotListedTrack, type ParrotPhotoCredit } from "@space/parrot-library-db-definition/ops";
 import { createPhoneOpsSaver, type PhoneLibraryState } from "./saveEdits";
@@ -29,14 +30,13 @@ import { createPhoneLibraryCovers } from "@space/mobile-shell/phone-app/library-
 import { phoneSongStartHold } from "./songStart";
 import type { MusicAlbum, MusicAlbumsQuery, MusicArtistImage, MusicCoverSize, MusicImage, MusicLyrics, MusicLyricsQuery, MusicRecording, MusicRecordingsQuery } from "@space/shared/api";
 import type { StorageByTitle } from "@space/shared/storageByTitle";
-import type { TunnelUploadSource } from "@space/shared/storageTunnel";
+import type { LeftoverReport } from "@space/shared/storageLeftovers";
 import type { StorageByTitleSource } from "@space/shared/useStorageByTitle";
 import type { MetadataClient } from "@space/metadata-client";
 import {
   buildParrotPlaylists,
   decodeParrotPlaylistFilters,
   deleteParrotLeftovers,
-  type ParrotLeftoverReport,
   isSmartPlaylist,
   parrotSmartPlaylistSongs,
   PARROT_LIKED_PLAYLIST_ID,
@@ -175,6 +175,7 @@ const copy = createPhoneLibraryCopy({
   upgradeStatements: parrotLibraryUpgradeStatements,
   sqlite: SQLite,
   files: RNFS,
+  codec: nativeDeflateCodec,
   storage: AsyncStorage,
   onClosed: () => {
     coverKeys = null;
@@ -360,6 +361,7 @@ onActiveScopeChanged(libraryChanged);
 const publisher: PhoneLibraryPublisher = {
   app: "parrot",
   opStreamVersion: PARROT_OP_STREAM_VERSION,
+  codec: nativeDeflateCodec,
   // Each part waits while a song waits for its first sound (PAR-PLAY-17), so a save in progress yields too.
   beforeChunk: () => phoneSongStartHold.whenFree("library_chunk"),
   log,
@@ -505,7 +507,7 @@ const deleteObjects = (keys: string[]) =>
   );
 
 /** STOR-PLACE-06: deletes the stored pieces nothing in the library uses any more; null when it could not judge them. */
-export const deleteLeftovers = (): Promise<ParrotLeftoverReport | null> =>
+export const deleteLeftovers = (): Promise<LeftoverReport | null> =>
   saver.serial(async () => {
     const { token } = copy.openSession();
     return deleteParrotLeftovers({
@@ -950,12 +952,8 @@ export const autoRefreshCopyChanges = async (args: {
   });
 };
 
-/** Stores one sealed piece of a song. */
-export const uploadSongPiece = async (
-  rawKey: string,
-  sealed: Uint8Array | TunnelUploadSource,
-  options: SealedPieceOptions
-): Promise<string> => storeSealedPiece({ token: copy.openSession().token, clientVersion: CLIENT_VERSION }, rawKey, sealed, options);
+/** What stores the sealed pieces of one song file, one after another. */
+export const openSongPieces = (placementId: string) => openSealedPieceStore({ token: copy.openSession().token, clientVersion: CLIENT_VERSION }, placementId);
 
 /**
  * Saves the ops `rebase` plans as the account's next library, in the save queue; planned again on a library another
@@ -1039,7 +1037,8 @@ export const autoConvertOriginals = async (args: {
       downloadStorageObjectViaTunnel(copy.openSession().token, objectKey, { clientType: "mobile", clientVersion: CLIENT_VERSION, purpose: "export" }),
     open: (sealed) => openSfv1(copy.openSession().libraryKey, sealed),
     seal: (plain) => sealSfv1(copy.openSession().libraryKey, plain),
-    upload: uploadSongPiece,
+    upload: async (rawKey, sealed, options) =>
+      storeSealedPiece({ token: copy.openSession().token, clientVersion: CLIENT_VERSION }, rawKey, sealed, options),
     deleteObjects: async (keys) => {
       await deleteObjects(keys);
     },

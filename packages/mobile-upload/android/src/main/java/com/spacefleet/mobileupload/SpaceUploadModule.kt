@@ -23,6 +23,7 @@ import com.facebook.react.jstasks.HeadlessJsTaskContext
 import com.facebook.react.modules.blob.BlobModule
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.nio.ByteBuffer
@@ -30,6 +31,10 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.zip.Deflater
+import java.util.zip.DeflaterOutputStream
+import java.util.zip.Inflater
+import java.util.zip.InflaterInputStream
 
 /**
  * The native half of `@space/mobile-upload`: picking files, reading and sealing them, and building the frames the storage
@@ -190,6 +195,36 @@ class SpaceUploadModule(private val context: ReactApplicationContext) : ReactCon
         run(promise) { sources.releaseUnused(keep); null }
     }
 
+    // --- compressing the library ---
+
+    /** One part of a raw DEFLATE stream; every part but the `last` ends on a whole byte and leaves the stream open. */
+    @ReactMethod
+    fun deflateRaw(base64: String, last: Boolean, promise: Promise) = run(promise) {
+        val deflater = Deflater(LIBRARY_COMPRESSION_LEVEL, true)
+        try {
+            val out = ByteArrayOutputStream()
+            DeflaterOutputStream(out, deflater, 1 shl 16, true).run {
+                write(Base64.decode(base64, Base64.DEFAULT))
+                if (last) finish() else flush()
+            }
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } finally {
+            deflater.end()
+        }
+    }
+
+    /** A whole raw DEFLATE stream opened; one that is damaged or cut short rejects. */
+    @ReactMethod
+    fun inflateRaw(base64: String, promise: Promise) = run(promise) {
+        val inflater = Inflater(true)
+        try {
+            val plain = InflaterInputStream(Base64.decode(base64, Base64.DEFAULT).inputStream(), inflater, 1 shl 16).readBytes()
+            Base64.encodeToString(plain, Base64.NO_WRAP)
+        } finally {
+            inflater.end()
+        }
+    }
+
     // --- reading and sealing ---
 
     @ReactMethod
@@ -335,6 +370,8 @@ class SpaceUploadModule(private val context: ReactApplicationContext) : ReactCon
 
     companion object {
         private const val TAG = "SpaceUpload"
+        /** The level every app compresses the library at (LIB-FMT-07). */
+        private const val LIBRARY_COMPRESSION_LEVEL = 6
         private const val PICK_FILES = 7411
         private const val PICK_FOLDER = 7412
         private const val TAKEN = "com.spacefleet.mobileupload.TAKEN"

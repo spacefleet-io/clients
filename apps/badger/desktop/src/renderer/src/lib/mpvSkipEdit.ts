@@ -5,6 +5,7 @@
 // sends them later and anonymously (META-SKIP-05/06); nothing here talks to the network.
 import type { MediaDetails, MediaSkipMarkerType } from "@space/shared/libraryTypes";
 import {
+  nearestSkipMarker,
   planSkipFix,
   preselectSkipFixScope,
   readSkipFixPayload,
@@ -17,6 +18,7 @@ import {
   type SkipFixEpisode,
   type SkipKind,
   type SkipMatchPayload,
+  type SkipSpan,
 } from "@space/shared/skipMarkers";
 import {
   LUA_OUTBOUND_CHANNELS,
@@ -86,13 +88,24 @@ const episodeDurations = (media: MediaDetails): Map<string, number> => {
   return out;
 };
 
-/** Every episode of the show with the matched shared audio of `kind` and the times it uses now. */
-export const skipFixEpisodes = (media: MediaDetails, kindOf: SkipKind, matchRows: SkipAnalysisRow[]): SkipFixEpisode[] => {
+const markersOf = (media: MediaDetails, episodeId: string, kind: SkipKind) =>
+  media.skipMarkers.filter((entry) => entry.episodeId === episodeId && entry.type === kind);
+
+/**
+ * Every episode of the show with the matched shared audio of `kind` and the times it uses now: with several segments
+ * of the kind, the one closest to `edited`.
+ */
+export const skipFixEpisodes = (
+  media: MediaDetails,
+  kindOf: SkipKind,
+  matchRows: SkipAnalysisRow[],
+  edited: SkipSpan
+): SkipFixEpisode[] => {
   const matches = new Map<string, SkipMatchPayload | null>();
   for (const row of matchRows) if (row.episodeId) matches.set(row.episodeId, readSkipMatchPayload(row.payload));
   const durations = episodeDurations(media);
   return media.episodes.map((episode) => {
-    const marker = media.skipMarkers.find((entry) => entry.episodeId === episode.id && entry.type === kindOf);
+    const marker = nearestSkipMarker(markersOf(media, episode.id, kindOf), edited);
     return {
       episodeId: episode.id,
       season: episode.seasonNumber,
@@ -131,8 +144,8 @@ export const skipContributionFor = (
  * Whether the episode's times of `kind` were found on this device (detection or the file's chapters): only those are
  * reported (META-SKIP-05). A change to the metadata service's times (shared or users' agreed) stays in each user's vault (Chris 2026-11-24).
  */
-export const skipTimesReportable = (media: MediaDetails, episodeId: string, kind: SkipKind): boolean => {
-  const marker = media.skipMarkers.find((entry) => entry.episodeId === episodeId && entry.type === kind);
+export const skipTimesReportable = (media: MediaDetails, episodeId: string, kind: SkipKind, edited: SkipSpan): boolean => {
+  const marker = nearestSkipMarker(markersOf(media, episodeId, kind), edited);
   return marker?.source === SKIP_SOURCE_DETECTED || marker?.source === SKIP_SOURCE_CHAPTERS;
 };
 
@@ -142,7 +155,7 @@ export const preselectSkipEdit = async (
   deps: SkipEditDeps
 ): Promise<SkipEditAnswer> => {
   const rows = await deps.listSkipAnalysis(deps.media.id, SKIP_MATCH_ANALYSIS_KIND);
-  const episodes = skipFixEpisodes(deps.media, message.kind, rows);
+  const episodes = skipFixEpisodes(deps.media, message.kind, rows, message);
   const target = episodes.find((episode) => episode.episodeId === deps.episodeId);
   const result = target
     ? preselectSkipFixScope(target, { startSeconds: message.startSeconds, endSeconds: message.endSeconds }, episodes)
@@ -158,16 +171,16 @@ export const applySkipEdit = async (
 ): Promise<SkipEditAnswer> => {
   const { media, episodeId } = deps;
   if (message.action === "verdict") {
-    const contribution = skipTimesReportable(media, episodeId, message.kind) ? skipContributionFor(media, episodeId, message, "confirmed") : null;
+    const contribution = skipTimesReportable(media, episodeId, message.kind, message) ? skipContributionFor(media, episodeId, message, "confirmed") : null;
     deps.log("verdict: confirmed", { kind: message.kind, start: message.startSeconds, end: message.endSeconds, queued: contribution !== null });
     if (contribution) deps.queueSkipContribution(contribution);
     return { kind: "saved", scope: "episode" };
   }
   // Read before the writes below turn these times into the user's own.
-  const reportable = skipTimesReportable(media, episodeId, message.kind);
+  const reportable = skipTimesReportable(media, episodeId, message.kind, message);
   const fix = { startSeconds: message.startSeconds, endSeconds: Math.min(message.endSeconds, message.durationSeconds || message.endSeconds) };
   const matchRows = await deps.listSkipAnalysis(media.id, SKIP_MATCH_ANALYSIS_KIND);
-  const episodes = skipFixEpisodes(media, message.kind, matchRows);
+  const episodes = skipFixEpisodes(media, message.kind, matchRows, fix);
   const target = episodes.find((episode) => episode.episodeId === episodeId) ?? {
     episodeId,
     season: media.episodes.find((entry) => entry.id === episodeId)?.seasonNumber ?? 0,
@@ -192,14 +205,16 @@ export const applySkipEdit = async (
     seasonOffsets: plan.seasonOffsets,
   });
   for (const write of plan.writes) {
-    // The other kind keeps its times; the edited kind becomes the user's, which nothing else replaces (PLAY-SKIP-08).
+    // The other kinds keep their times. The edited kind becomes the user's, which nothing else replaces (PLAY-SKIP-08):
+    // the segment closest to the saved times gives way, and the episode's other segments of that kind stay as they are.
+    const edited = nearestSkipMarker(markersOf(media, write.episodeId, message.kind), write);
     const kept = media.skipMarkers
-      .filter((marker) => marker.episodeId === write.episodeId && marker.type !== message.kind)
+      .filter((marker) => marker.episodeId === write.episodeId && marker !== edited)
       .map((marker) => ({
         type: marker.type,
         startSeconds: marker.startSeconds,
         endSeconds: marker.endSeconds,
-        source: marker.source,
+        source: marker.type === message.kind ? SKIP_SOURCE_USER : marker.source,
         confidence: marker.confidence,
       }));
     await deps.replaceSkipMarkers(media.id, write.episodeId, [

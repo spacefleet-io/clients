@@ -1,7 +1,7 @@
 /** The ids of an imported book and the library ops that add it: the same on every device. */
-import type { BookAudio, BookChapter, BookFileChunk, BookFormat, BookKind, DodoLibraryOp } from "@space/dodo-library-db-definition";
+import type { BookAudio, BookChapter, BookFileChunk, BookFormat, BookKind, ComicPageList, DodoLibraryOp } from "@space/dodo-library-db-definition";
 import { contentShortId } from "@space/shared/contentId";
-import type { BookInfo } from "./bookInfo";
+import { titleOfFile, type BookInfo } from "./bookInfo";
 
 /**
  * A book's ids come from its file's content, so the same file added twice, on any device, is one book. Its title and
@@ -11,13 +11,18 @@ export const dodoBookIds = (fileHash: string) => ({ bookId: contentShortId("bk",
 
 export const dodoSeriesId = (title: string): string => contentShortId("se", title.toLowerCase());
 
-/** Where one piece of a book's file is stored. */
-export const dodoChunkKey = (fileId: string, idx: number): string => `${fileId}/chunk-${String(idx).padStart(5, "0")}`;
-
 export type NewBook = {
   info: BookInfo;
   kind: BookKind;
-  file: { name: string; format: BookFormat; sizeBytes: number; sha256: string; chapters: readonly BookChapter[] | null; chunks: readonly BookFileChunk[] };
+  file: {
+    name: string;
+    format: BookFormat;
+    sizeBytes: number;
+    sha256: string;
+    chapters: readonly BookChapter[] | null;
+    pageList: ComicPageList | null;
+    chunks: readonly BookFileChunk[];
+  };
   audio: BookAudio | null;
   cover: { objectKey: string; thumbObjectKey: string | null } | null;
   now: number;
@@ -27,7 +32,7 @@ export type NewBook = {
 
 export const newBookOps = ({ info, kind, file, audio, cover, now, hasSeries }: NewBook): DodoLibraryOp[] => {
   const { bookId, fileId } = dodoBookIds(file.sha256);
-  const title = info.title ?? file.name.replace(/\.[^.]+$/, "");
+  const title = info.title ?? titleOfFile(file.name);
   const seriesId = info.series ? dodoSeriesId(info.series.title) : null;
   const ops: DodoLibraryOp[] = [];
   if (info.series && seriesId && !hasSeries(seriesId)) {
@@ -61,6 +66,7 @@ export const newBookOps = ({ info, kind, file, audio, cover, now, hasSeries }: N
         file: { id: fileId, bookId, format: file.format, name: file.name, sizeBytes: file.sizeBytes, sha256: file.sha256, chapters: file.chapters, createdAt: now },
         chunks: file.chunks,
         audio,
+        pageList: file.pageList,
       },
     }
   );

@@ -23,10 +23,10 @@ type LibrarySnapshot = import("@space/shared/libraryTypes").LibrarySnapshot;
  * `media_skip_analysis.kind` constant used for the full-show skip-marker
  * cache row. Mirrors `EXTERNAL_SKIP_MARKER_SHOW_KIND` on the renderer side
  * (`apps/badger/desktop/src/shared/skipMarkerCache.ts`). Kept as a local
- * literal so the runtime doesn't import renderer-only code. v2 invalidates
- * v1 — see the renderer-side comment for the cache-poisoning history.
+ * literal so the runtime doesn't import renderer-only code. The renderer-side
+ * comment says why it is v3.
  */
-const EXTERNAL_SKIP_MARKER_SHOW_KIND = "external-skip-markers-show-v2";
+const EXTERNAL_SKIP_MARKER_SHOW_KIND = "external-skip-markers-show-v3";
 
 const getLibraryDbClass = async () => {
   const mod = await import("@space/library-db-runtime/libraryDb");
@@ -754,7 +754,7 @@ export class BadgerLibraryDbService {
 
   /**
    * Persist the full-show skip-marker cache to `media_skip_analysis` with
-   * `kind = "external-skip-markers-show-v1"`. Idempotent overwrite — same
+   * `kind = "external-skip-markers-show-v3"`. Idempotent overwrite — same
    * payload across multiple files of the same show just refreshes the
    * timestamp on the existing row.
    *

@@ -7,6 +7,7 @@ import {
   importJobRecord,
   runImportJobs,
   stepOutput,
+  storedOutput,
   type ImportJobPayload,
   type ImportJobsFollower,
 } from "@space/library-import/importJobs";
@@ -100,7 +101,9 @@ export const registerParrotImportHandlers = (
     const probe = await probeOf(engine, ctx.job);
     if (ctx.job.kind === "source") {
       ctx.reportProgress(0, "Adding to the library", "commit");
-      const stored = await stepOutput<ParrotStoredOriginal | null>(engine, ctx.job.jobId, "upload", "stored");
+      const stored = await storedOutput<ParrotStoredOriginal | null>(engine, ctx.job.jobId, "stored", () =>
+        session.upload(fileOf(ctx.job), probe, ctx.signal, () => {})
+      );
       ctx.emitOutputs({ outcome: await session.commit(ctx.job.jobId, fileOf(ctx.job), probe, stored, ctx.signal) });
       return;
     }
@@ -110,7 +113,7 @@ export const registerParrotImportHandlers = (
       return;
     }
     ctx.reportProgress(0, "Adding the light copy", "commit");
-    const chunks = await stepOutput<TrackFileChunkRow[]>(engine, ctx.job.jobId, "upload", "chunks");
+    const chunks = await storedOutput<TrackFileChunkRow[]>(engine, ctx.job.jobId, "chunks", () => session.uploadLight(made, ctx.signal));
     await session.commitLight(ctx.job.jobId, fileOf(ctx.job), probe, made, chunks);
     ctx.emitOutputs({ outcome: "made" });
   });

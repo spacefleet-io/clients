@@ -1,5 +1,5 @@
 /** What a PDF says about itself, made into what the library keeps (DODO-FMT-06). */
-import { cleanName, sortName, type BookInfo } from "./bookInfo";
+import { authorNames, cleanName, languageCode, sortName, type BookInfo } from "./bookInfo";
 import type { BookFileSource } from "./zip";
 
 /** The file's own words, untrusted, as the PDF page of `@space/book-reader` finds them. */
@@ -8,29 +8,23 @@ export type PdfDetails = {
   titles: string[];
   /** One entry may name several people. */
   authors: string[];
+  /** What made the file: a converter may name itself as the author. */
+  programs?: string[];
   language: string | null;
 };
 
-/** What the program that made the file wrote there: a file name, or the program's own words. */
-const NO_TITLE = /^(untitled|unknown|title|document\d*|microsoft (word|powerpoint) - .*|.*\.(docx?|rtf|odt|pdf|indd|qxd|tex|dvi|ps|p65|pages|pptx?|wpd))$/i;
-const NO_AUTHOR = /^(unknown|author|admin(istrator)?|user|owner|anonymous)$/i;
+/** What the program that made the file wrote there: a file name, or the program's own words; or the address of the site it came from. */
+const NO_TITLE = /^(untitled|unknown|title|document\d*|microsoft (word|powerpoint) - .*|https?:\/\/\S*|.*\.(docx?|book|fm|rtf|odt|pdf|indd|qxd|tex|dvi|ps|p65|pages|pptx?|wpd))$/i;
 
-/** "Verne, Jules" is one person; "Jules Verne, Mary Shelley" are two. */
-const namesIn = (entry: string): string[] =>
-  entry.split(/;|&|\s(?:and|et|und|en)\s/i).flatMap((part) => {
-    const names = part.split(",").map(cleanName).filter(Boolean);
-    return names.length > 1 && names.every((name) => name.includes(" ")) ? names : [names.join(", ")];
-  });
-
-export const pdfBookInfo = ({ titles, authors, language }: PdfDetails): BookInfo => {
-  const people = [...new Set(authors.flatMap((entry) => namesIn(cleanName(entry))))].filter((name) => name && !NO_AUTHOR.test(name));
+export const pdfBookInfo = ({ titles, authors, programs = [], language }: PdfDetails): BookInfo => {
+  const people = authorNames(authors.filter((author) => !programs.includes(author)));
   return {
     title: titles.map(cleanName).find((title) => title && !NO_TITLE.test(title)) ?? null,
     sortTitle: null,
     authors: people,
     sortAuthor: people[0] ? sortName(people[0]) : "",
     series: null,
-    language: language && /^[a-z]{2,3}(-[a-z\d]{1,8})*$/i.test(language.trim()) ? language.trim() : null,
+    language: language && /^[a-z]{2,3}(-[a-z\d]{1,8})*$/i.test(language.trim()) && languageCode(language) ? language.trim() : null,
     publisher: null,
     publishedYear: null,
     isbn: null,
@@ -39,7 +33,7 @@ export const pdfBookInfo = ({ titles, authors, language }: PdfDetails): BookInfo
 };
 
 /** Readers take a file that begins a little late, and so does pdf.js. */
-const HEADER_WITHIN_BYTES = 1024;
+export const PDF_HEAD_BYTES = 1024;
 
 const includesAscii = (bytes: Uint8Array, text: string): boolean => {
   const first = text.charCodeAt(0);
@@ -51,7 +45,7 @@ const includesAscii = (bytes: Uint8Array, text: string): boolean => {
   return false;
 };
 
-export const isPdf = (bytes: Uint8Array): boolean => includesAscii(bytes.subarray(0, HEADER_WITHIN_BYTES), "%PDF-");
+export const isPdf = (bytes: Uint8Array): boolean => includesAscii(bytes.subarray(0, PDF_HEAD_BYTES), "%PDF-");
 
 const ADOBE_LOCK = "EBX_HANDLER";
 const SEARCH_PART_BYTES = 1024 * 1024;

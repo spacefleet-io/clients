@@ -851,12 +851,10 @@ const startLightCopyBackfill = () => {
     load: chunkLoader,
     make: lightCopies.make,
     longSongs: lightCopyLongSongs,
-    upload: ({ fileId, fileHash, bytes }) =>
+    upload: ({ fileHash, bytes }) =>
       uploadParrotFile({
         token,
-        userId: user.id,
         libraryKey,
-        fileId,
         fileHash,
         bytes,
         clientType: CLIENT_TYPE,

@@ -2,6 +2,7 @@ import { sealMediaObjectWithPadding } from "@space/media-crypto";
 import type { openStorageUploadSession, uploadStorageObjectViaTunnel } from "@space/library-db-runtime/api";
 import type { SpaceAppId } from "@space/shared/appScope";
 import type { ChunkSlots } from "./chunkSlots";
+import type { ConnectionHold } from "./connection";
 
 /** The storage calls an upload makes; tests swap them for in-memory fakes. */
 export type SealedUploadTransport = {
@@ -33,6 +34,8 @@ export type SealedFileUpload = SealedUploadTransport & {
   signal?: AbortSignal;
   /** The import's chunk slots; each chunk holds one while it uploads. */
   slots?: ChunkSlots;
+  /** The import's wait for a lost connection; without it a chunk the connection drops fails the file. */
+  hold?: ConnectionHold;
 };
 
 /** Chunks of one file in flight at once, each lane on its own reused upload session (PAR-UP-02). */
@@ -74,9 +77,9 @@ export const uploadSealedFile = async (input: SealedFileUpload): Promise<SealedF
           // STOR-USE-02: the file counts at the size of the file the user picked, one piece's share at a time.
           const declaredBytes = input.declaredBytes?.[idx] ?? plain.length;
           const options = { objectNamespace: "media", contentType: "application/octet-stream", counting: { role: "source" as const, declaredBytes } };
-          const objectKey = session
-            ? await session.upload(key, sealed, options)
-            : await input.upload(input.token, key, sealed, { ...options, placementId, clientType }, appId);
+          const send = () =>
+            session ? session.upload(key, sealed, options) : input.upload(input.token, key, sealed, { ...options, placementId, clientType }, appId);
+          const objectKey = await (input.hold ? input.hold.run(send, input.signal) : send());
           chunks[idx] = { idx, objectKey, plainOffset: offsets[idx]!, plainSize: plain.length };
           input.onChunk?.(declaredBytes);
         } finally {

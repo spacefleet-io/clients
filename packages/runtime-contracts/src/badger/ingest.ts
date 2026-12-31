@@ -15,6 +15,9 @@
 import { z } from "zod";
 import { defineCommand } from "../helpers";
 
+/** Mirrors `SKIP_MARKER_KINDS` in @space/shared/skipMarkers: this package depends on no other workspace package. */
+const SKIP_MARKER_KINDS = ["intro", "recap", "credits", "preview"] as const;
+
 export const badgerIngestOpen = defineCommand({
   name: "badger.ingest.open" as const,
   module: "badger",
@@ -144,7 +147,7 @@ export type BadgerIngestTrackOverride = z.infer<
 >;
 
 /**
- * Per-episode intro/credits marker fetched from the metadata service at
+ * Per-episode skip marker (intro, recap, credits, preview) fetched from the metadata service at
  * import-modal identify time. The renderer carries one of these per file (for
  * the file's specific episode); the runtime persists it on commit so the
  * lazy-fetch on first playback can be skipped.
@@ -153,7 +156,7 @@ export type BadgerIngestTrackOverride = z.infer<
  * empty array (so the runtime can distinguish "no data" from "didn't try").
  */
 export const badgerIngestSkipMarkerSchema = z.object({
-  type: z.enum(["intro", "credits"]),
+  type: z.enum(SKIP_MARKER_KINDS),
   startSeconds: z.number().nonnegative(),
   endSeconds: z.number().nonnegative(),
   source: z.string(),
@@ -168,7 +171,7 @@ export type BadgerIngestSkipMarker = z.infer<typeof badgerIngestSkipMarkerSchema
  * Idempotent overwrite — same payload across multiple files of the same show
  * just refreshes the timestamp. Movies omit entirely.
  *
- * Stored in `media_skip_analysis` with `kind = "external-skip-markers-show-v1"`
+ * Stored in `media_skip_analysis` with `kind = "external-skip-markers-show-v3"`
  * keyed by the show's media_items.id (episode_id = null). Subsequent modal
  * opens of any episode from the same show hit this cache instead of the API.
  */
@@ -181,7 +184,7 @@ export const badgerIngestShowSkipCacheSchema = z.object({
       seasonNumber: z.number().int().positive(),
       episodeNumber: z.number().int().positive(),
       status: z.enum(["hit", "miss", "pending_detail"]),
-      markerTypes: z.array(z.enum(["intro", "credits"])).optional(),
+      markerTypes: z.array(z.enum(SKIP_MARKER_KINDS)).optional(),
     }),
   ),
   markersByEpisode: z.record(

@@ -2,7 +2,7 @@
  * Finds the text and the audiobook of one same book (DODO-SYNC-01). Every imported file is a book row of its own; when a
  * new one clearly is the other version of a book already there, the audiobook's row is joined to the ebook's.
  */
-import type { DodoLibraryOp } from "@space/dodo-library-db-definition";
+import { SHOWN_KIND_SQL, type DodoLibraryOp } from "@space/dodo-library-db-definition";
 import { foldSearchText } from "@space/shared/fuzzySearch";
 import { languageCode } from "./bookInfo";
 import type { ShelfBook } from "./shelf";
@@ -20,7 +20,7 @@ export type VersionBook = {
 /** The books that have one version only, one row each, for `versionBookOf`. */
 export const VERSION_CANDIDATES_SQL = `SELECT b.id, b.title, b.authors, b.language, b.series_id, b.series_position,
   EXISTS (SELECT 1 FROM book_files f JOIN audiobooks a ON a.book_file_id = f.id WHERE f.book_id = b.id) AS is_recording
-  FROM books b WHERE b.kind = 'book' AND b.joined_to IS NULL AND NOT EXISTS (SELECT 1 FROM books j WHERE j.joined_to = b.id)`;
+  FROM books b WHERE ${SHOWN_KIND_SQL} = 'book' AND b.joined_to IS NULL AND NOT EXISTS (SELECT 1 FROM books j WHERE j.joined_to = b.id)`;
 export type VersionCandidateRow = {
   id: string;
   title: string;
@@ -139,8 +139,9 @@ export const createVersionMatcher = (books: readonly VersionBook[]): VersionMatc
 export type VersionOp = Extract<DodoLibraryOp, { type: "book.join" | "book.separate" | "book.keep_apart" }>;
 export type VersionPair = { ebook: ShelfBook; recording: ShelfBook };
 
-/** Which version a book standing alone is; null when it is joined already, or has nothing to read or hear. */
+/** Which version a book standing alone is; null when it is joined already, has nothing to read or hear, or is a comic. */
 const versionAlone = (book: ShelfBook): keyof VersionPair | null => {
+  if (book.kind !== "book") return null;
   if (book.format !== null) return book.recordingId === null ? "ebook" : null;
   return book.recordingId === book.id ? "recording" : null;
 };

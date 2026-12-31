@@ -1,6 +1,7 @@
 // A kept cover as a picture on a phone screen: when it is there, and how it appears over what the app draws under it.
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, StyleSheet } from "react-native";
+import { type PictureSize, showsWhole } from "@space/shared/pictureFit";
 import { phoneCoverSource } from "./covers";
 
 /** How long a cover that just arrived takes to fade in over the drawn picture. */
@@ -40,22 +41,41 @@ export const useCoverUri = (objectKey: string | null | undefined) => {
   return { uri: late ? late.uri : kept, fade: !!late, pending: Boolean(objectKey && source && !kept && !late), retry };
 };
 
-type FadeInCoverProps = { uri: string; fade: boolean; /** Show it whole instead of cropping it to fill its frame. */ whole?: boolean; onError: () => void; onShown?: () => void; testID?: string };
+type FadeInCoverProps = {
+  uri: string;
+  fade: boolean;
+  /** The size it is drawn at: a picture that filling it would cut too much is shown whole. Without it, it always fills. */
+  frame?: PictureSize;
+  onError: () => void;
+  onShown?: () => void;
+  testID?: string;
+};
+
+/** Where a picture stands whole in the middle of `frame`. The picture view keeps its way of filling: changing that loads it again. */
+const wholeIn = (picture: PictureSize, frame: PictureSize) => {
+  const scale = Math.min(frame.width / picture.width, frame.height / picture.height);
+  const width = (100 * picture.width * scale) / frame.width;
+  const height = (100 * picture.height * scale) / frame.height;
+  return { position: "absolute", left: `${(100 - width) / 2}%`, top: `${(100 - height) / 2}%`, width: `${width}%`, height: `${height}%` } as const;
+};
 
 /**
  * A cover over the drawing: transparent until its picture has loaded, then faded in (or shown at once, `fade` off).
+ * With a `frame`, a kept cover too waits for its load, which tells how the picture stands in it.
  * `onShown` says the picture has loaded, so the shimmer under it can go. The fade runs from script, so React holds the
  * final opacity: a native fade can report it finished and leave the picture transparent (`mobile-artwork-image.tsx`).
  */
-export const FadeInCover = ({ uri, fade, whole = false, onError, onShown, testID }: FadeInCoverProps) => {
+export const FadeInCover = ({ uri, fade, frame, onError, onShown, testID }: FadeInCoverProps) => {
   const opacity = useRef(new Animated.Value(fade ? 0 : 1)).current;
+  const [picture, setPicture] = useState<PictureSize | null>(null);
   return (
     <Animated.Image
       testID={testID}
       source={{ uri }}
-      style={[StyleSheet.absoluteFill, { opacity }]}
-      resizeMode={whole ? "contain" : "cover"}
-      onLoad={() => {
+      style={[picture && frame && showsWhole(picture, frame) ? wholeIn(picture, frame) : StyleSheet.absoluteFill, { opacity: frame && !picture ? 0 : opacity }]}
+      resizeMode="cover"
+      onLoad={(event) => {
+        if (frame) setPicture(event.nativeEvent.source);
         if (fade) Animated.timing(opacity, { toValue: 1, duration: COVER_FADE_MS, useNativeDriver: false }).start();
         onShown?.();
       }}

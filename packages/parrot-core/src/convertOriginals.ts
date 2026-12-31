@@ -20,6 +20,7 @@ import {
 import { apportionDeclaredBytes } from "@space/shared/storageCounting";
 import { UPLOAD_RECHECK_AFTER_MS } from "@space/shared/storageLeftovers";
 import { buildMediaObjectKey, parseMediaPlacementIdFromObjectKey } from "@space/shared/storagePlacement";
+import { convertedNames } from "@space/shared/storedNames";
 import { openParrotAudioStream, type ParrotAudioStream } from "./audioStream";
 import type { ParrotChunkReads } from "./chunkReads";
 import { parrotAlbumPayload } from "./copyChanges";
@@ -127,11 +128,6 @@ export type ParrotOriginalConversionArgs = {
 /** The old chunks stay this long after the new row is published: a device that read the library before still plays them. */
 export const PARROT_ORIGINAL_OLD_KEYS_GRACE_MS = 30 * 60_000;
 const READS_TIMEOUT_MS = 5 * 60_000;
-
-/** The raw (unplaced) key of piece `idx` of attempt `attempt` of file `fileId`, and of its tags object. */
-export const parrotConvertedPieceKey = (fileId: string, attempt: string, idx: number) =>
-  `${fileId}/split-${attempt}-${String(idx).padStart(5, "0")}`;
-export const parrotConvertedTagsKey = (fileId: string, attempt: string) => `${fileId}/split-${attempt}-tags`;
 
 const BASE_FILE_COLUMNS = `id, track_id AS trackId, codec, container, mime, lossless, bitrate_kbps AS bitrateKbps,
   sample_rate AS sampleRate, size_bytes AS sizeBytes, light_copy AS lightCopy, created_at AS createdAt`;
@@ -541,11 +537,14 @@ export const runParrotOriginalConversion = async (
     ]);
     // Resumed after a stop: the same attempt names the same keys, so storing again replaces what was stored.
     const earlier = memory.pending[fileId];
-    const attempt = earlier && sameKeys(earlier.oldKeys, oldKeys) ? earlier.attempt : args.newId();
-    const rawKeys = [
-      ...pieces.map((_, idx) => parrotConvertedPieceKey(fileId, attempt, idx)),
-      ...(tags ? [parrotConvertedTagsKey(fileId, attempt)] : []),
-    ];
+    // One that named its pieces another way (an earlier version) starts afresh, and what it stored is removed.
+    const resumed =
+      earlier &&
+      sameKeys(earlier.oldKeys, oldKeys) &&
+      earlier.newKeys.includes(buildMediaObjectKey(placementId, convertedNames(earlier.attempt).piece(0)));
+    const attempt = resumed ? earlier.attempt : args.newId();
+    const names = convertedNames(attempt);
+    const rawKeys = [...pieces.map((_, idx) => names.piece(idx)), ...(tags ? [names.tags] : [])];
     const entry: ParrotOriginalConversionPending = {
       attempt,
       oldKeys,

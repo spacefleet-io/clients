@@ -176,6 +176,7 @@
       "intro": "Intro overslaan",
       "credits": "Aftiteling overslaan",
       "nextEpisode": "Volgende aflevering",
+      "recap": "Samenvatting overslaan",
       "withCountdown": "{{label}} {{seconds}}s"
     },
     "nextCard": {

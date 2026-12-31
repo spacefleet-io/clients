@@ -20,6 +20,8 @@ export type ImportStatus = {
   bytesTotal: number;
   /** Library versions published by this import so far; the window reloads the library on each. */
   published: number;
+  /** While it runs: the connection is lost and what is left waits for it (INGS-RESUME-01). */
+  waiting: boolean;
   currentFile: string | null;
   error: string | null;
   /** UX-ADD-01: on the answer to a scan only, the sources waiting behind the import under way. */
@@ -37,6 +39,7 @@ export const IDLE_IMPORT_STATUS: ImportStatus = {
   bytesDone: 0,
   bytesTotal: 0,
   published: 0,
+  waiting: false,
   currentFile: null,
   error: null,
 };

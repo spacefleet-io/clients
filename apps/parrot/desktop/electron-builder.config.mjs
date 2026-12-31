@@ -15,6 +15,7 @@ import { join } from "node:path";
 
 import { TEST_BUILD_ENV, testBuildVersion } from "@space/desktop-platform/packaging/test-build-lib";
 import { resolveWindowsSigning, windowsSigningBuilderOptions, windowsUpdatePublisherFor } from "@space/desktop-platform-windows/packaging/windows-signing-lib";
+import { appImageLicenceFiles } from "@space/desktop-platform-linux/packaging/appimage-licences";
 import { nativeLinuxPackageOptions } from "@space/desktop-platform-linux/packaging/linux-packages";
 import { linuxAfterInstallScript, withLinuxModes } from "@space/desktop-platform-linux/packaging/file-modes";
 import { ELECTRON_LANGUAGES, MAC_MINIMUM_SYSTEM_VERSION, PRODUCT_NAME, resolveLinuxFormats, resolvePackageTarget } from "./scripts/package-targets.mjs";
@@ -48,7 +49,7 @@ export const createBuilderConfig = ({ targetId, linuxFormats, updateFeedUrl = DE
     // Bundle id never changes once shipped: macOS ties settings and Keychain entries to it.
     appId: "io.spacefleet.parrot-desktop",
     productName: PRODUCT_NAME,
-    electronVersion: "45.8.2",
+    electronVersion: "45.8.3",
     // PLAT-DESK-10: the window / tray icon (Linux, Windows) and the macOS menu-bar template image (16 pt, @2x 32 px),
     // read from process.resourcesPath by src/main/index.ts.
     extraResources: [
@@ -79,6 +80,8 @@ export const createBuilderConfig = ({ targetId, linuxFormats, updateFeedUrl = DE
       vendor: "SpaceFleet",
       artifactName: "Parrot-${version}-${arch}.${ext}",
       icon: LINUX_ICONS,
+      // REL-LIC-06: the licences of the libraries electron-builder adds to the AppImage.
+      extraFiles: appImageLicenceFiles(appDir),
     },
     // PLAT-DESK-01: the .deb/.rpm/.pacman package name, dependencies and file names, shared with Badger (Parrot bundles
     // no mpv). REL-DIST-14: named "spaceparrot", taking over the "parrot" packages of Parrot 0.1.0 to 0.1.2.

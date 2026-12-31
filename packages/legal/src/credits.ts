@@ -35,15 +35,17 @@ export type OpenSourceNotice = {
   flags: string;
   /** "Fonts: Inter and Space Grotesk, under the SIL Open Font License 1.1." (the fonts the mobile and TV apps bundle) */
   fonts: string;
+  /** The speech recogniser and its model, which only Dodo holds (DODO-SYNC-12). */
+  speech: string | null;
 };
 
 /**
  * UX-SET-03: the line that opens each app's credits place, and its link to the public source code, in a UI language,
- * with the credits of the language pickers' flag artwork (UX-I18N-10) and of the bundled fonts.
+ * with the credits of the language pickers' flag artwork (UX-I18N-10), of the bundled fonts and of Dodo's recogniser.
  */
 export const openSourceFor = (language: string | undefined, product: CreditProduct): OpenSourceNotice => {
-  const { notice, link, flags, fonts } = LEGAL_CONTENT[resolveLegalLanguage(language)].credits.openSource;
-  return { notice: notice.replace("{app}", APP_NAMES[product]), linkLabel: link, url: PUBLIC_CLIENT_REPO_URL, flags, fonts };
+  const { notice, link, flags, fonts, speech } = LEGAL_CONTENT[resolveLegalLanguage(language)].credits.openSource;
+  return { notice: notice.replace("{app}", APP_NAMES[product]), linkLabel: link, url: PUBLIC_CLIENT_REPO_URL, flags, fonts, speech: product === "dodo" ? speech : null };
 };
 
 /** The credit of the language pickers' flag artwork (UX-I18N-10), for the website's legal notice. */

@@ -79,18 +79,24 @@ export const MobileSearchOverlay = <T,>({ visible, onClose, strings, groups, des
   const theme = useMobileShellTheme();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardInset(visible);
-  const [query, setQuery] = useState("");
+  // The words belong to one opening of the card: iOS can send the field's text once more while the card goes away, and
+  // the next opening starts empty all the same (#9054).
+  const [opening, setOpening] = useState({ visible, count: 0 });
+  if (opening.visible !== visible) setOpening({ visible, count: opening.count + (visible ? 1 : 0) });
+  const [typed, setTyped] = useState({ opening: 0, text: "" });
+  const setQuery = (text: string) => setTyped({ opening: opening.count, text });
+  const wordsOf = (words: typeof typed) => (words.opening === opening.count ? words.text : "");
+  const query = wordsOf(typed);
   const [opened, setOpened] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
   // A long library's results, with the query they answer; a newer query or group stops the search under way.
   const [sliced, setSliced] = useState<{ query: string; found: FuzzyGroupHits<T>[] }>(NOTHING_FOUND);
   const input = useRef<TextInputInstance>(null);
   // Typing never waits for the search: React answers the field first and the results follow.
-  const deferredQuery = useDeferredValue(query);
+  const deferredQuery = wordsOf(useDeferredValue(typed));
 
   useEffect(() => {
     if (visible) return;
-    setQuery("");
     setOpened(null);
     setShown(false);
     setSliced(NOTHING_FOUND);

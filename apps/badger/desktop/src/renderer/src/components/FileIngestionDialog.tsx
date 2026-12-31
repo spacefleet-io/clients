@@ -644,7 +644,7 @@ export default function FileIngestionDialog({
                 seasonNumber: target.season,
                 episodeNumber: target.episode,
                 status: "hit",
-                markerTypes: [...new Set(markers.map((m) => m.type))].sort() as Array<"intro" | "credits">,
+                markerTypes: [...new Set(markers.map((m) => m.type))].sort(),
               });
             } else {
               newCoverage.push({

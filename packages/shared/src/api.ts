@@ -13,6 +13,7 @@ import type { ApiProfile, ProfilesResponse } from "./profiles";
 import type { ProfileAvatarId } from "./profileAvatars";
 import type { ProfileFeatures } from "./appFeatures";
 import type { AccountLanguage } from "./i18n";
+import type { SkipMarkerKind } from "./skipMarkers";
 import { REQUEST_TIMEOUT_ERROR, SIGN_IN_TIMEOUT_MS, isNetworkFailure } from "./signInError";
 import { KEY_STEP_META_TIMEOUT_MS, keyStepMetaErrorClass, type KeyStepMetaRead } from "./keyStepMetaRead";
 import { FOUNDER_NOTICE_SEEN_PATH, FOUNDER_STATUS_PATH, type FounderStatusResponse } from "./founder";
@@ -721,7 +722,7 @@ export type TitleDetails = TitleSearchResult & {
 };
 
 export type MetadataSkipMarker = {
-  type: "intro" | "credits";
+  type: SkipMarkerKind;
   startSeconds: number;
   endSeconds: number | null;
   extendsToEof: boolean;
@@ -732,8 +733,9 @@ export type MetadataSkipMarker = {
 };
 
 /**
- * The metadata service's answer to a `skipMarkers` lookup (META-SKIP-01): the best intro and credits times it knows
- * for one movie or episode (META-SKIP-02). `fetchedAt` is when the service last looked them up. `coverage` has one
+ * The metadata service's answer to a `skipMarkers` lookup (META-SKIP-01): the times it knows for one episode
+ * (META-SKIP-02): every intro, recap, credits and preview when asked for all segments, else the best intro and
+ * credits. `fetchedAt` is when the service last looked them up. `coverage` has one
  * entry for an episode (none for a movie): `hit` when it has times, `miss` otherwise.
  */
 export type MetadataSkipMarkersResult = {
@@ -743,7 +745,7 @@ export type MetadataSkipMarkersResult = {
     seasonNumber: number;
     episodeNumber: number;
     status: "hit" | "miss";
-    markerTypes?: Array<"intro" | "credits">;
+    markerTypes?: SkipMarkerKind[];
   }>;
 };
 
@@ -1377,6 +1379,10 @@ export const uploadStorageObjectViaTunnel = (
     reseal?: StorageResealCopy;
   }
 ) => getStorageTunnelClient().uploadObject(token, objectKey, payload, options);
+
+/** One reused upload session for many objects of one media placement (STOR-REUSE-01). */
+export const openStorageUploadSession = (token: string, session: { placementId: string; clientType?: string; clientVersion?: string }) =>
+  getStorageTunnelClient().createUploadSession(token, session);
 
 export const downloadStorageObjectViaTunnel = (
   token: string,

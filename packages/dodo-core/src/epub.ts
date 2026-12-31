@@ -4,8 +4,10 @@
  */
 import type { BookChapter } from "@space/dodo-library-db-definition";
 import { XMLParser } from "fast-xml-parser";
-import { isbnOf, LockedBookError, MAX_DESCRIPTION_CHARS, plainText, sortName, type BookInfo, type BookLock } from "./bookInfo";
+import { authorNames, cleanName, isbnOf, LockedBookError, MAX_DESCRIPTION_CHARS, plainText, positionOf, sortName, type BookInfo, type BookLock } from "./bookInfo";
 import { bodyStartOf, bytesAsText, chapterListOf, firstShown, type ListedChapter, shareAt } from "./chapters";
+import { withHtmlSigns } from "./htmlSigns";
+import { attribute, child, children, decodeXml, list, MAX_XML_BYTES, parseXml, textOf, XML_OPTIONS, type XmlNode } from "./xml";
 import { DamagedZipError, LockedZipEntryError, NotAZipError, openZip, type BookFileSource, type ZipReader } from "./zip";
 
 export class NotAnEpubError extends Error {
@@ -30,9 +32,6 @@ export type Epub = {
   readChapters: () => Promise<BookChapter[]>;
 };
 
-type XmlNode = { [name: string]: XmlNode | XmlNode[] | string | undefined };
-
-const MAX_XML_BYTES = 8 * 1024 * 1024;
 /** What a crafted book may cost, far above any real one. */
 const MAX_LISTED = 5000;
 const MAX_SEARCHED_BYTES = 64 * 1024 * 1024;
@@ -41,43 +40,14 @@ const MAX_TAG_CHARS = 4096;
 /** Scrambles only the fonts, by a public recipe: not a lock. */
 const FONT_SCRAMBLING = new Set(["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"]);
 
-const XML_OPTIONS = {
-  ignoreAttributes: false,
-  attributeNamePrefix: "@",
-  removeNSPrefix: true,
-  parseTagValue: false,
-  parseAttributeValue: false,
-  htmlEntities: true,
-};
-const xml = new XMLParser(XML_OPTIONS);
 /** A label may hold tags of its own: it is kept as written, so that its words stay in order. */
 const contentsXml = new XMLParser({ ...XML_OPTIONS, stopNodes: ["*.a", "*.span"] });
 
-const list = (value: XmlNode[string]): Array<XmlNode | string> => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
-/** The elements named `name` in `node`; an element with text alone counts as one without attributes. */
-const children = (node: XmlNode | undefined, name: string): XmlNode[] =>
-  list(node?.[name]).map((child) => (typeof child === "string" ? { "#text": child } : child));
-const child = (node: XmlNode | undefined, name: string) => children(node, name)[0];
-const attribute = (node: XmlNode | undefined, name: string): string => {
-  const value = node?.[`@${name}`];
-  return typeof value === "string" ? value.trim() : "";
-};
-const textOf = (node: XmlNode | undefined): string => {
-  const value = node?.["#text"];
-  return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
-};
-
-const decodeXml = (bytes: Uint8Array): string => {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
-  return new TextDecoder().decode(bytes);
-};
-
-const readXml = async (zip: ZipReader, name: string, parser = xml): Promise<XmlNode | null> => {
+const readXml = async (zip: ZipReader, name: string, parser?: XMLParser): Promise<XmlNode | null> => {
   const bytes = await zip.read(name, MAX_XML_BYTES);
   if (!bytes) return null;
   try {
-    return parser.parse(decodeXml(bytes)) as XmlNode;
+    return parseXml(bytes, parser);
   } catch (error) {
     throw new DamagedEpubError(`${name} is not valid XML (${error instanceof Error ? error.message : String(error)})`);
   }
@@ -115,9 +85,10 @@ const lockOf = async (zip: ZipReader): Promise<BookLock | null> => {
   return "unknown";
 };
 
-const positionOf = (value: string): number | null => {
-  const position = Number.parseFloat(value);
-  return Number.isFinite(position) && position >= 0 ? position : null;
+/** Some files write the title's own HTML into it ("C<sup>++</sup>"), or a shop's number in its place. */
+const titleIn = (written: string): string | null => {
+  const title = cleanName(withHtmlSigns(written.replace(/<\/?(?:sup|sub|i|b|em|strong|span|small|u|br)\b[^<>]*>/gi, "")));
+  return title && !/^\d{6,}$/.test(title) ? title : null;
 };
 
 const readInfo = (metadata: XmlNode | undefined): BookInfo => {
@@ -138,8 +109,14 @@ const readInfo = (metadata: XmlNode | undefined): BookInfo => {
   const creators = children(metadata, "creator").filter((node) => textOf(node));
   const roleOf = (node: XmlNode) => attribute(node, "role") || refined(node, "role");
   const writers = creators.filter((node) => ["", "aut"].includes(roleOf(node)));
-  const authors = writers.length > 0 ? writers : creators;
-  const firstAuthor = authors[0];
+  const sortedAs = (node: XmlNode) => attribute(node, "file-as") || refined(node, "file-as");
+  const people = (writers.length > 0 ? writers : creators).map((node) => {
+    const written = textOf(node);
+    // Sorted as it is written: "García Márquez, Gabriel José" is one person.
+    const names = written.split(",").length === 2 && sortedAs(node) === written ? [written] : authorNames([written]);
+    return { names, sortedAs: names.length === 1 && authorNames([sortedAs(node)]).length === 1 ? sortedAs(node) : "" };
+  });
+  const authors = [...new Set(people.flatMap(({ names }) => names))];
 
   const collection = metas.find(
     (meta) => attribute(meta, "property") === "belongs-to-collection" && textOf(meta) && ["", "series"].includes(refined(meta, "collection-type"))
@@ -163,10 +140,10 @@ const readInfo = (metadata: XmlNode | undefined): BookInfo => {
   const description = child(metadata, "description")?.["#text"];
 
   return {
-    title: title ? textOf(title) : null,
+    title: titleIn(textOf(title)),
     sortTitle: (title && (attribute(title, "file-as") || refined(title, "file-as"))) || named("calibre:title_sort") || null,
-    authors: authors.map(textOf),
-    sortAuthor: firstAuthor ? attribute(firstAuthor, "file-as") || refined(firstAuthor, "file-as") || sortName(textOf(firstAuthor)) : "",
+    authors,
+    sortAuthor: authors[0] ? people.find(({ names }) => names.length > 0)!.sortedAs || sortName(authors[0]) : "",
     series,
     language: first("language"),
     publisher: first("publisher"),
@@ -176,18 +153,53 @@ const readInfo = (metadata: XmlNode | undefined): BookInfo => {
   };
 };
 
-const coverNameOf = (opf: XmlNode, opfName: string): string | null => {
-  const items = children(child(opf, "manifest"), "item");
-  const named = attribute(
-    children(child(opf, "metadata"), "meta").find((meta) => attribute(meta, "name") === "cover"),
-    "content"
-  );
-  const cover =
-    items.find((item) => attribute(item, "properties").split(/\s+/).includes("cover-image")) ??
-    items.find((item) => named && attribute(item, "id") === named) ??
-    items.find((item) => /^cover(-?image)?$/i.test(attribute(item, "id")));
-  return cover && attribute(cover, "media-type").startsWith("image/") ? resolveHref(opfName, attribute(cover, "href")) : null;
-};
+/** What a description of a book beside its file says, in the words of an EPUB's own (`metadata.opf`, as Calibre writes it). */
+export const readOpf = (bytes: Uint8Array): BookInfo => readInfo(child(child(parseXml(bytes), "package"), "metadata"));
+
+/** The pictures of a page of the book, as it links to them: `<img src>`, or `<image href>` inside an SVG. */
+const PAGE_PICTURE = /<(?:img\b[^<>]*?\ssrc|(?:svg:)?image\b[^<>]*?\s(?:xlink:)?href)\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')/gi;
+
+/** The names of the pictures that may be the cover, the surest first; a page is read only when no surer picture was taken. */
+async function* coverNamesOf(zip: ZipReader, opf: XmlNode, opfName: string): AsyncGenerator<string> {
+  const items = children(child(opf, "manifest"), "item").map((node) => ({
+    id: attribute(node, "id"),
+    name: resolveHref(opfName, attribute(node, "href")),
+    type: attribute(node, "media-type"),
+    properties: attribute(node, "properties").split(/\s+/),
+  }));
+  const types = new Map(items.map(({ name, type }) => [name, type]));
+  const isPicture = (name: string) => types.get(name)?.startsWith("image/") ?? /\.(jpe?g|png|gif|webp|svg)$/i.test(name);
+
+  const meta = attribute(children(child(opf, "metadata"), "meta").find((node) => attribute(node, "name") === "cover"), "content");
+  const reference = children(child(opf, "guide"), "reference").filter((node) => /^(cover|other\.ms-coverimage.*)$/i.test(attribute(node, "type")));
+  const declared = [
+    ...items.filter(({ properties }) => properties.includes("cover-image")).map(({ name }) => name),
+    ...items.filter(({ id }) => meta && id === meta).map(({ name }) => name),
+    // Some books write the picture's name where its id belongs.
+    resolveHref(opfName, meta),
+    ...items.filter(({ id }) => /^cover(-?image)?$/i.test(id)).map(({ name }) => name),
+    ...reference.map((node) => resolveHref(opfName, attribute(node, "href"))),
+  ].filter((name): name is string => !!name && zip.has(name));
+  yield* declared.filter(isPicture);
+
+  const picturesOn = async (page: string) => {
+    const text = decodeXml((await zip.read(page, MAX_XML_BYTES)) ?? new Uint8Array());
+    const pictures = [...text.matchAll(PAGE_PICTURE)].map(([, double, single]) => resolveHref(page, double ?? single!));
+    return { text, pictures: pictures.filter((name): name is string => !!name && zip.has(name) && isPicture(name)) };
+  };
+  for (const page of new Set(declared.filter((name) => !isPicture(name)))) {
+    const [picture] = (await picturesOn(page)).pictures;
+    if (picture) yield picture;
+  }
+
+  // Nothing is declared: a first page that is one picture and no words is the cover.
+  const firstId = attribute(children(child(opf, "spine"), "itemref")[0], "idref");
+  const firstPage = items.find(({ id }) => firstId && id === firstId)?.name;
+  if (!firstPage || !zip.has(firstPage)) return;
+  const { text, pictures } = await picturesOn(firstPage);
+  const body = text.slice(Math.max(0, text.search(/<body\b/i)));
+  if (pictures.length === 1 && body.length <= MAX_DESCRIPTION_CHARS && !plainText(body)) yield pictures[0]!;
+}
 
 /** `href` as the book writes it, or empty for a heading that leads nowhere. */
 type ContentsEntry = { title: string; href: string; level: number };
@@ -299,10 +311,15 @@ const readEpub = async (source: BookFileSource): Promise<Epub> => {
   const opfName = resolveHref("", attribute(rootfile, "full-path"));
   const opf = opfName ? child((await readXml(zip, opfName)) ?? undefined, "package") : undefined;
   if (!opfName || !opf) throw new DamagedEpubError("its description of the book is missing");
-  const coverName = coverNameOf(opf, opfName);
   return {
     info: readInfo(child(opf, "metadata")),
-    readCover: async (maxBytes) => (coverName ? await zip.read(coverName, maxBytes) : null),
+    readCover: async (maxBytes) => {
+      for await (const name of coverNamesOf(zip, opf, opfName)) {
+        const picture = await zip.read(name, maxBytes);
+        if (picture?.length) return picture;
+      }
+      return null;
+    },
     readChapters: () => chaptersOf(zip, opf, opfName).catch(() => []),
   };
 };

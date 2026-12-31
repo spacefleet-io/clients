@@ -284,7 +284,7 @@ import { pickLibraryCrew } from "@space/shared/libraryCrew";
 import { parsePreviewSheets, previewSheetKeys, type MediaPreviewSheets } from "@space/shared/previewSheets";
 import { parseSubtitlePieces, subtitlePieceKeys, type SubtitlePieces } from "@space/shared/subtitlePieces";
 import { mergeShowEpisodes, showAnswer, splitByListing, type ShowAnswer, type ShowMerge } from "@space/shared/showEpisodes";
-import { mergeSkipMarkersByPriority } from "@space/shared/skipMarkers";
+import { isSkipMarkerKind, mergeSkipMarkersByPriority } from "@space/shared/skipMarkers";
 import { LibraryLists, mapMediaRows, type ScopedPlaylist, type TvProgressState } from "./libraryLists";
 import { scopeLogger } from "./logger";
 
@@ -6776,7 +6776,7 @@ export class LibraryDb extends LibraryLists {
   }
 
   /**
-   * Writes `markers` for the episode kind by kind, keeping an existing marker of a kind that ranks higher
+   * Writes `markers` for the episode kind by kind, keeping the existing markers of a kind that rank higher
    * (`skipSourceRank`: the user's times, then the metadata service's, then detection or chapters). Kinds absent from
    * `markers` stay as they are. The writer for every source that is not the user's own change (PLAY-SKIP-08).
    */
@@ -6798,8 +6798,8 @@ export class LibraryDb extends LibraryLists {
       .where(and(eq(mediaSkipMarkers.mediaId, mediaId), scopeFilter))
       .all()
       .flatMap((row) => {
-        const type: MediaSkipMarkerType | null = row.type === "intro" || row.type === "credits" ? row.type : null;
-        return type
+        const type = row.type;
+        return isSkipMarkerKind(type)
           ? [{ type, startSeconds: row.startSeconds, endSeconds: row.endSeconds, source: row.source, confidence: row.confidence }]
           : [];
       });

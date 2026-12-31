@@ -112,6 +112,28 @@ describe.skipIf(!lua)("sf.lua auto-skip countdown runs on media time (P22)", () 
     expect(result.fires[0]!.media).toBeLessThanOrEqual(65 + FIRE_SLACK_MEDIA_S);
   });
 
+  // @req PLAY-SKIP-12[badger-desktop]
+  it("a recap offers a button that waits for a press; a preview offers none", () => {
+    const result = runScenario("recap-preview-wait");
+    const recap = checkpoint(result, "in-recap");
+    const preview = checkpoint(result, "in-preview");
+    expect(recap).toMatchObject({ active: true, kind: "skip_recap" });
+    expect(recap.overlay).toContain("Skip recap");
+    expect(preview.active, "no button on a preview").toBe(false);
+    expect(result.fires, "nothing skipped by itself").toEqual([]);
+    expect(result.log).toMatch(/command: seek 60(\.0+)?\b/);
+    expect(result.log, "a press on a preview skips nothing").not.toMatch(/command: seek 1150(\.0+)?\b/);
+  });
+
+  it("each of two intros skips by itself at its own start+5 s", () => {
+    const result = runScenario("two-intros");
+    expect(result.fires.map((fire) => fire.kind)).toEqual(["skip_intro", "skip_intro"]);
+    for (const [index, start] of [60, 800].entries()) {
+      expect(result.fires[index]!.media).toBeGreaterThanOrEqual(start + 5 - 1e-6);
+      expect(result.fires[index]!.media).toBeLessThanOrEqual(start + 5 + FIRE_SLACK_MEDIA_S);
+    }
+  });
+
   it("at 0.3x playback fires at media start+5 s, not after 5 s of wall clock", () => {
     const result = runScenario("slow");
     expect(result.fires, "exactly one auto-fire").toHaveLength(1);

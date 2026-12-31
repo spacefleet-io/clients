@@ -63,8 +63,11 @@ export type NotifyTexts = {
     openStorage: string;
   };
   system: { hiddenJobsSetting: string; hiddenJobsHint: string };
-  /** UX-CRASH-02, UX-CRASH-03: a screen that cannot be shown says why as the app takes the user elsewhere. */
-  screen: { titleGone: string; albumGone: string; artistGone: string; playlistGone: string; genreGone: string; screenEmpty: string };
+  /**
+   * UX-CRASH-02, UX-CRASH-03: a screen that cannot be shown says why as the app takes the user elsewhere. The last two
+   * are for a book that opens near the place left in its other version (DODO-SYNC-04).
+   */
+  screen: { titleGone: string; albumGone: string; artistGone: string; playlistGone: string; genreGone: string; screenEmpty: string; chapterStart: string; aboutPlace: string };
 };
 
 const en: NotifyTexts = {
@@ -123,6 +126,8 @@ const en: NotifyTexts = {
     playlistGone: "This playlist no longer exists.",
     genreGone: "This genre is no longer in your library.",
     screenEmpty: "This page couldn’t be shown.",
+    chapterStart: "We couldn’t find your exact place, so this is the start of the chapter.",
+    aboutPlace: "We couldn’t find your exact place, so this is about where you were.",
   },
 };
 
@@ -183,6 +188,8 @@ const fr: NotifyTexts = {
     playlistGone: "Cette playlist n’existe plus.",
     genreGone: "Ce genre ne fait plus partie de votre bibliothèque.",
     screenEmpty: "Cette page n’a pas pu s’afficher.",
+    chapterStart: "Nous n’avons pas trouvé l’endroit exact : voici le début du chapitre.",
+    aboutPlace: "Nous n’avons pas trouvé l’endroit exact : voici à peu près où vous en étiez.",
   },
 };
 
@@ -242,6 +249,8 @@ const nl: NotifyTexts = {
     playlistGone: "Deze afspeellijst bestaat niet meer.",
     genreGone: "Dit genre staat niet meer in je bibliotheek.",
     screenEmpty: "Deze pagina kon niet worden getoond.",
+    chapterStart: "We konden je precieze plek niet vinden. Dit is het begin van het hoofdstuk.",
+    aboutPlace: "We konden je precieze plek niet vinden. Dit is ongeveer waar je was.",
   },
 };
 
@@ -302,6 +311,8 @@ const de: NotifyTexts = {
     playlistGone: "Diese Playlist gibt es nicht mehr.",
     genreGone: "Dieses Genre ist nicht mehr in deiner Mediathek.",
     screenEmpty: "Diese Seite konnte nicht angezeigt werden.",
+    chapterStart: "Wir konnten deine genaue Stelle nicht finden. Das hier ist der Anfang des Kapitels.",
+    aboutPlace: "Wir konnten deine genaue Stelle nicht finden. Hier warst du ungefähr.",
   },
 };
 
@@ -361,6 +372,8 @@ const es: NotifyTexts = {
     playlistGone: "Esta lista de reproducción ya no existe.",
     genreGone: "Este género ya no está en tu biblioteca.",
     screenEmpty: "No se ha podido mostrar esta página.",
+    chapterStart: "No hemos encontrado el punto exacto, así que este es el principio del capítulo.",
+    aboutPlace: "No hemos encontrado el punto exacto, así que este es más o menos el lugar donde estabas.",
   },
 };
 

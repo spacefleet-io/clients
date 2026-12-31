@@ -311,7 +311,8 @@ const changesNothing = (original: ParrotEditOriginal, s: ParrotEditSuggestion): 
 
 /**
  * Library first inside each section, deduped by key (library copy wins, corrected by the lookup's), "all" sorted by fit
- * count then score. Given the item being edited, a library result that would change nothing (the song itself, still
+ * count. Within one count the library goes by score, and the lookup keeps the service's order, which also knows how much
+ * a song is listened to ("num": Numb before a rare Num). Given the item being edited, a library result that would change nothing (the song itself, still
  * filed as "pinkin park") is left out, so the correction the lookup offers comes first.
  */
 export const mergeParrotEditSuggestions = (library: ParrotEditSuggestion[], lookup: ParrotEditSuggestion[], original?: ParrotEditOriginal): ParrotEditSuggestions => {
@@ -320,7 +321,7 @@ export const mergeParrotEditSuggestions = (library: ParrotEditSuggestion[], look
     const look = looked.get(s.key);
     return look ? withLookup(s, look) : s;
   });
-  const merged = dedupe([...lib.sort(compare), ...[...lookup].sort(compare)]).filter((s) => !(original && s.inLibrary && changesNothing(original, s)));
+  const merged = dedupe([...lib.sort(compare), ...[...lookup].sort((a, b) => fitCount(b) - fitCount(a))]).filter((s) => !(original && s.inLibrary && changesNothing(original, s)));
   return { all: merged.filter((s) => s.scope === "all"), field: merged.filter((s) => s.scope === "field") };
 };
 

@@ -14,6 +14,7 @@ const EMMA = { id: "se-emma", title: "Emma", sortTitle: "Emma" };
 const book = (title: string, more: Partial<ShelfBook> = {}): ShelfBook => ({
   id: title,
   title,
+  kind: "book",
   sortTitle: title,
   authors: ["Jules Verne"],
   sortAuthor: "Verne, Jules",
@@ -27,7 +28,7 @@ const book = (title: string, more: Partial<ShelfBook> = {}): ShelfBook => ({
   format: "epub",
   recordingId: null,
   apartFrom: [],
-  coverIsSquare: false,
+  twinFormat: null,
   createdAt: 1,
   ...more,
 });

@@ -15,13 +15,14 @@ export const BOOK_KINDS = ["book", "manga", "comic"] as const;
 export type BookKind = (typeof BOOK_KINDS)[number];
 
 /** The file formats Dodo reads (DODO-FMT-01). */
-export const BOOK_FORMATS = ["epub", "pdf", "mobi", "azw3", "m4b", "mp3"] as const;
+export const BOOK_FORMATS = ["epub", "pdf", "mobi", "azw3", "m4b", "mp3", "cbz", "cbr"] as const;
 export type BookFormat = (typeof BOOK_FORMATS)[number];
 
 export type SeriesRow = { id: string; title: string; sortTitle: string };
 
 export type BookRow = {
   id: string;
+  /** The type the import found; the user's own choice (`book.move`) wins over it. */
   kind: BookKind;
   title: string;
   sortTitle: string;
@@ -72,13 +73,26 @@ export type BookAudio = {
   chapters: ReadonlyArray<{ title: string; startMs: number }>;
 };
 
+/**
+ * Where the pages of a RAR comic are in its file (DODO-READ-14): most such archives say it nowhere but in front of each
+ * file. The names are left out, which nothing needs and which would take seven times the room.
+ */
+export type ComicPageList = {
+  /** The file says it is read from right to left. */
+  rightToLeft: boolean;
+  /** Every file of the archive, in its order: the bytes before its packed ones, back to the end of the file before, then the packed ones. */
+  files: ReadonlyArray<readonly [headBytes: number, packedBytes: number]>;
+  /** The place in `files` of each page, in the order they are read. */
+  pages: readonly number[];
+};
+
 /** How far a profile is in a book (DODO-READ-05). */
 export type ReadingPositionRow = {
   profileId: string;
   bookId: string;
   /** The file `cfi` belongs to. */
   fileId: string;
-  /** The exact spot, an EPUB CFI. */
+  /** The exact spot, an EPUB CFI. In a comic, the page counted as one section of a book. */
   cfi: string;
   /** The share of the book read, from 0 to 1. */
   fraction: number;
@@ -131,11 +145,22 @@ export type ReadingMarkRow = {
   createdAt: number;
 };
 
+export const COMIC_DIRECTIONS = ["ltr", "rtl"] as const;
+export const COMIC_LAYOUTS = ["page", "spread", "scroll"] as const;
+
+/** How a profile reads the pages of a series, or of a comic without one (DODO-FMT-02, DODO-READ-03). */
+export type ComicView = {
+  direction: (typeof COMIC_DIRECTIONS)[number];
+  layout: (typeof COMIC_LAYOUTS)[number];
+};
+
 export type DodoLibraryOp =
   | { type: "series.upsert"; payload: SeriesRow }
   | { type: "book.upsert"; payload: BookRow }
   /** Its recording goes with it; a joined recording deleted by its own id leaves its ebook alone. */
   | { type: "book.delete"; payload: { id: string } }
+  /** The user's choice of type, kept through every later `book.upsert`. How each profile reads the series goes with it, unless it chose for the new type already. */
+  | { type: "book.move"; payload: { id: string; kind: BookKind } }
   /**
    * The recording `id` and the ebook `to` become one book (DODO-SYNC-01); nothing changes when either is gone or already
    * joined. The place each profile saved last, in either, is the book's.
@@ -145,12 +170,24 @@ export type DodoLibraryOp =
   | { type: "book.separate"; payload: { id: string } }
   /** The recording `id` and the ebook `to` are two books: Dodo does not ask again. `book.join` takes it back. */
   | { type: "book.keep_apart"; payload: { id: string; to: string } }
-  | { type: "book_file.upsert"; payload: { file: BookFileRow; chunks: readonly BookFileChunk[]; /** Null for a file to read. */ audio: BookAudio | null } }
+  | {
+      type: "book_file.upsert";
+      payload: {
+        file: BookFileRow;
+        chunks: readonly BookFileChunk[];
+        /** Null for a file to read. */
+        audio: BookAudio | null;
+        /** Without one, as an older app sends it, a list already here stays: it belongs to the file's content. */
+        pageList?: ComicPageList | null;
+      };
+    }
   | { type: "reading_position.set"; payload: ReadingPositionRow }
   | { type: "reading_look.set"; payload: ReadingLookRow }
+  /** `ownerId` is the series, or the book without one. Only what is given changes. */
+  | { type: "comic_view.set"; payload: { profileId: string; ownerId: string; kind: BookKind } & Partial<ComicView> }
   | { type: "reading_mark.set"; payload: ReadingMarkRow }
   | { type: "reading_mark.delete"; payload: { id: string } }
-  /** The profile was deleted: its places, its look and its marks go. */
+  /** The profile was deleted: its places, its look, its views and its marks go. */
   | { type: "profile_reading.clear"; payload: { profileId: string } };
 
 export type DodoSqlStatement = { sql: string; params: Array<string | number | null> };
@@ -174,8 +211,14 @@ const upsert = (table: string, row: Columns, key: readonly string[] = ["id"]): D
   };
 };
 
-/** Two books that both stand alone: a pair is one ebook and one recording. */
-const CAN_JOIN = `r.id <> t.id AND r.joined_to IS NULL AND t.joined_to IS NULL AND NOT EXISTS (SELECT 1 FROM books WHERE joined_to IN (r.id, t.id))`;
+/** The type of the `books` row `b`: the user's choice, else what the import found. */
+export const SHOWN_KIND_SQL = "COALESCE(b.picked_kind, b.kind)";
+
+/** Two books that both stand alone, neither a comic (DODO-LIB-07): a pair is one ebook and one recording. */
+const CAN_JOIN = `r.id <> t.id AND r.joined_to IS NULL AND t.joined_to IS NULL AND NOT EXISTS (SELECT 1 FROM books WHERE joined_to IN (r.id, t.id))
+  AND COALESCE(r.picked_kind, r.kind) = 'book' AND COALESCE(t.picked_kind, t.kind) = 'book'`;
+/** The row `b` may take the type given: one of a joined pair stays a book. */
+const CAN_MOVE = "(? = 'book' OR (b.joined_to IS NULL AND NOT EXISTS (SELECT 1 FROM books j WHERE j.joined_to = b.id)))";
 
 /** Gives the book `target` each profile's place in the book `source`, as one saved after its own. */
 const copyPlaces = (target: string, source: string, from: string): string =>
@@ -219,7 +262,7 @@ export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
     case "book.delete": {
       const { id } = op.payload;
       return [
-        ...["book_file_chunks", "audiobooks"].map((table) => ({
+        ...["book_file_chunks", "audiobooks", "comic_pages"].map((table) => ({
           sql: `DELETE FROM ${table} WHERE book_file_id IN (SELECT f.id FROM book_files f JOIN books b ON b.id = f.book_id WHERE b.id = ? OR b.joined_to = ?)`,
           params: [id, id],
         })),
@@ -237,6 +280,18 @@ export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
           params: [id, id, id],
         },
         { sql: "DELETE FROM books WHERE id = ? OR joined_to = ?", params: [id, id] },
+        { sql: "DELETE FROM comic_views WHERE owner_id NOT IN (SELECT COALESCE(series_id, id) FROM books)", params: [] },
+      ];
+    }
+    case "book.move": {
+      const { id, kind } = op.payload;
+      return [
+        {
+          sql: `INSERT OR IGNORE INTO comic_views (profile_id, owner_id, kind, direction, layout) SELECT v.profile_id, v.owner_id, ?, v.direction, v.layout
+            FROM books b JOIN comic_views v ON v.owner_id = COALESCE(b.series_id, b.id) AND v.kind = ${SHOWN_KIND_SQL} WHERE b.id = ? AND ${CAN_MOVE}`,
+          params: [kind, id, kind],
+        },
+        { sql: `UPDATE books AS b SET picked_kind = ? WHERE b.id = ? AND ${CAN_MOVE}`, params: [kind, id, kind] },
       ];
     }
     case "book.join": {
@@ -271,7 +326,7 @@ export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
       ];
     }
     case "book_file.upsert": {
-      const { file: f, chunks, audio } = op.payload;
+      const { file: f, chunks, audio, pageList } = op.payload;
       return [
         upsert("book_files", {
           id: f.id,
@@ -303,6 +358,7 @@ export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
               ),
             ]
           : []),
+        ...(pageList ? [upsert("comic_pages", { book_file_id: f.id, pages: JSON.stringify(pageList) }, ["book_file_id"])] : []),
       ];
     }
     case "reading_position.set": {
@@ -334,6 +390,16 @@ export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
         ),
       ];
     }
+    case "comic_view.set": {
+      const v = op.payload;
+      return [
+        {
+          sql: `INSERT INTO comic_views (profile_id, owner_id, kind, direction, layout) VALUES (?, ?, ?, ?, ?) ON CONFLICT(profile_id, owner_id, kind)
+            DO UPDATE SET direction = COALESCE(excluded.direction, direction), layout = COALESCE(excluded.layout, layout)`,
+          params: [v.profileId, v.ownerId, v.kind, v.direction ?? null, v.layout ?? null],
+        },
+      ];
+    }
     case "reading_mark.set": {
       const m = op.payload;
       return [
@@ -355,7 +421,7 @@ export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
     case "reading_mark.delete":
       return [{ sql: "DELETE FROM reading_marks WHERE id = ?", params: [op.payload.id] }];
     case "profile_reading.clear":
-      return ["reading_positions", "reading_looks", "reading_marks"].map((table) => ({
+      return ["reading_positions", "reading_looks", "comic_views", "reading_marks"].map((table) => ({
         sql: `DELETE FROM ${table} WHERE profile_id = ?`,
         params: [op.payload.profileId],
       }));

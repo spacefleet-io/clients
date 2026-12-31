@@ -85,7 +85,7 @@ export const getMetadataTrailers = (_token: string, type: TitleType, id: number,
   metadataClient.videos(type, id, language);
 
 /**
- * Intro and credits times for one episode, through the metadata service with one anonymous ticket
+ * Every skip time of one episode (intros, recap, credits, preview), through the metadata service with one anonymous ticket
  * (META-SKIP-01): the desktop never calls a source itself.
  */
 export const getMetadataSkipMarkers = (
@@ -104,6 +104,7 @@ export const getMetadataSkipMarkers = (
     id,
     season,
     episode,
+    segments: "all",
     ...(typeof durationSeconds === "number" && Number.isFinite(durationSeconds) && durationSeconds > 0
       ? { durationSeconds }
       : {}),

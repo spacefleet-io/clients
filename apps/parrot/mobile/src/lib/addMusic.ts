@@ -3,7 +3,10 @@
 // from both never makes two. Everything native comes in as a dependency (`addMusicWiring.ts`).
 import { Buffer } from "buffer";
 import type { PickedFile } from "@space/mobile-upload";
-import { classifyUploadError, UploadRestartError, type UploadFailure, type UploadHandlers, type UploadItem, type UploadSendContext } from "@space/mobile-upload/queue";
+import { inLanes } from "@space/mobile-upload/lanes";
+import { UploadRestartError, type UploadHandlers, type UploadItem, type UploadSendContext } from "@space/mobile-upload/queue";
+import type { PieceObject } from "@space/mobile-upload/storage";
+import { classifyUploadError, type UploadFailure } from "@space/shared/uploadErrors";
 import {
   heldParrotAlbum,
   opusTags,
@@ -16,17 +19,15 @@ import {
   type ParrotGenreIndex,
   type ParrotLibraryQuery,
 } from "@space/parrot-core";
-import { contentPlacementId, contentShortId } from "@space/shared/contentId";
+import { contentShortId } from "@space/shared/contentId";
 import { type CoverCopies, pictureSizeProblem } from "@space/shared/coverPicture";
 import {
   applyParrotImportEdit,
   buildParrotLightCopyOp,
   buildParrotTrackOps,
-  parrotChunkKey,
   parrotCopyTagsOf,
   parrotFileLyricsOp,
   parrotLightFileId,
-  parrotTagsKey,
   parrotTrackIds,
   readParrotTrackInfoFrom,
   splitParrotOriginalFrom,
@@ -38,6 +39,7 @@ import {
 import { createParrotOp, parseParrotTracklist, TRACK_FILE_CHUNK_SIZE_BYTES, type ParrotLibraryOp, type TrackFileChunkRow } from "@space/parrot-library-db-definition";
 import { apportionDeclaredBytes } from "@space/shared/storageCounting";
 import { UPLOAD_RECHECK_AFTER_MS } from "@space/shared/storageLeftovers";
+import { storedFileNames, type StoredForm } from "@space/shared/storedNames";
 
 /** What the review confirmed for one song, the lyrics file beside it included; `relativePath` starts at the picked folder. */
 export type AddMusicMeta = { edit: ParrotImportEdit; relativePath: string };
@@ -55,11 +57,9 @@ export type AddMusicSent = {
 };
 
 type FileRange = { uri: string; offset: number; length: number };
-type StoredObject = { rawKey: string; placementId: string; declaredBytes: number };
 type CoverKeys = { coverObjectKey: string; coverThumbObjectKey: string | null };
 
 export type AddMusicDeps = {
-  userId: string;
   /** The open library's key in base64; throws when none is open. */
   libraryKey: () => string;
   query: ParrotLibraryQuery;
@@ -67,9 +67,13 @@ export type AddMusicDeps = {
   splitOriginals: () => Promise<boolean>;
   hashFile: (uri: string) => Promise<string>;
   readRange: (uri: string, offset: number, length: number) => Promise<Uint8Array>;
-  /** Seal with the key and store; they resolve to the object's key. */
-  storeRange: (range: FileRange, libraryKey: string, object: StoredObject) => Promise<string>;
-  storeBytes: (bytes: Uint8Array, libraryKey: string, object: StoredObject) => Promise<string>;
+  /** What stores pieces of one file, one after another. */
+  openPieces: (placementId: string) => {
+    /** Seal with the key and store; they resolve to the object's key. */
+    storeRange: (range: FileRange, libraryKey: string, object: PieceObject) => Promise<string>;
+    storeBytes: (bytes: Uint8Array, libraryKey: string, object: PieceObject) => Promise<string>;
+    close: () => Promise<void>;
+  };
   lightCopy: <T>(
     request: { uri: string; tagsBase64: string; bitrateKbps: number },
     signal: AbortSignal,
@@ -157,29 +161,42 @@ export const createAddMusicHandlers = (deps: AddMusicDeps): UploadHandlers<AddMu
     if (signal.aborted) stop();
 
     let sentBytes = 0;
-    const store = async (name: string, from: string, piece: ParrotPayloadPart, object: StoredObject) => {
-      work.signal.throwIfAborted();
-      const objectKey = await part(name, () =>
-        piece.kind === "range"
-          ? deps.storeRange({ uri: from, offset: piece.offset, length: piece.length }, libraryKey, object)
-          : deps.storeBytes(piece.bytes, libraryKey, object)
-      );
-      sentBytes += pieceBytes(piece);
-      progress(sentBytes);
-      return objectKey;
-    };
-    /** Stores one file's pieces in order, `declared` bytes counted for each (STOR-USE-02). */
-    const storeFile = async (file: { uri: string; fileId: string; hash: string; form: string }, pieces: ParrotPayloadPart[], declared: number[]) => {
-      const placementId = contentPlacementId("parrot", deps.userId, file.hash);
-      const chunks: TrackFileChunkRow[] = [];
-      let plainOffset = 0;
-      for (const [idx, piece] of pieces.entries()) {
-        const object = { rawKey: parrotChunkKey(file.fileId, idx), placementId, declaredBytes: declared[idx]! };
-        const objectKey = await store(`${file.hash}/${keyPrint}/${file.form}/${idx}`, file.uri, piece, object);
-        chunks.push({ idx, objectKey, plainOffset, plainSize: pieceBytes(piece) });
-        plainOffset += pieceBytes(piece);
-      }
-      return { chunks, sizeBytes: plainOffset };
+    /**
+     * Stores one file's pieces, and the tags kept beside them when there are some; `declared` bytes are counted for each,
+     * the tags last (STOR-USE-02). "named" in a part: pieces an earlier version sent have names of their own, and one song
+     * is never stored under both.
+     */
+    const storeFile = async (
+      file: { uri: string; hash: string; form: StoredForm },
+      pieces: ParrotPayloadPart[],
+      declared: number[],
+      tags: Uint8Array | null = null
+    ) => {
+      const names = storedFileNames({ libraryKey: Buffer.from(libraryKey, "base64"), appId: "parrot", fileHash: file.hash });
+      const objects = pieces.map((piece, idx) => ({ piece, name: `${idx}`, rawKey: names.piece(file.form, idx) }));
+      if (tags) objects.push({ piece: { kind: "bytes", bytes: tags }, name: "tags", rawKey: names.tags });
+      const keys = await inLanes(objects, {
+        signal: work.signal,
+        open: () => deps.openPieces(names.placementId),
+        send: async (store, { piece, name, rawKey }, idx) => {
+          const object = { rawKey, declaredBytes: declared[idx]! };
+          const objectKey = await part(`${file.hash}/${keyPrint}/named/${file.form}/${name}`, () =>
+            piece.kind === "range"
+              ? store.storeRange({ uri: file.uri, offset: piece.offset, length: piece.length }, libraryKey, object)
+              : store.storeBytes(piece.bytes, libraryKey, object)
+          );
+          sentBytes += pieceBytes(piece);
+          progress(sentBytes);
+          return objectKey;
+        },
+      });
+      let sizeBytes = 0;
+      const chunks = pieces.map((piece, idx): TrackFileChunkRow => {
+        const plainOffset = sizeBytes;
+        sizeBytes += pieceBytes(piece);
+        return { idx, objectKey: keys[idx]!, plainOffset, plainSize: pieceBytes(piece) };
+      });
+      return { stored: { chunks, sizeBytes }, tagsObjectKey: tags ? keys.at(-1)! : null };
     };
 
     const storeOriginal = async (): Promise<ParrotStoredOriginal> => {
@@ -188,20 +205,14 @@ export const createAddMusicHandlers = (deps: AddMusicDeps): UploadHandlers<AddMu
       if (split?.kind !== "split") {
         if (split) log("add_music.stored_whole", { fileId, reason: split.reason });
         const pieces = cut({ kind: "range", offset: 0, length: size }, TRACK_FILE_CHUNK_SIZE_BYTES);
-        return { ...(await storeFile({ uri, fileId, hash: fileHash, form: "whole" }, pieces, pieces.map(pieceBytes))), split: null };
+        const { stored } = await storeFile({ uri, hash: fileHash, form: "whole" }, pieces, pieces.map(pieceBytes));
+        return { ...stored, split: null };
       }
       const pieces = cut(split.payload, PARROT_FIRST_PAYLOAD_PIECE_BYTES);
       if (split.header.length > 0) pieces.unshift({ kind: "bytes", bytes: split.header });
       const tags = split.tags.groups.length > 0 ? new Uint8Array(Buffer.from(JSON.stringify(split.tags), "utf8")) : null;
       const declared = apportionDeclaredBytes(size, [...pieces.map(pieceBytes), ...(tags ? [tags.length] : [])]);
-      const stored = await storeFile({ uri, fileId, hash: fileHash, form: "split" }, pieces, declared);
-      const tagsObjectKey = tags
-        ? await store(`${fileHash}/${keyPrint}/split/tags`, uri, { kind: "bytes", bytes: tags }, {
-            rawKey: parrotTagsKey(fileId),
-            placementId: contentPlacementId("parrot", deps.userId, fileHash),
-            declaredBytes: declared.at(-1)!,
-          })
-        : null;
+      const { stored, tagsObjectKey } = await storeFile({ uri, hash: fileHash, form: "split" }, pieces, declared, tags);
       return { ...stored, split: { headerBytes: split.header.length, sourceSizeBytes: size, tagsObjectKey } };
     };
 
@@ -214,9 +225,10 @@ export const createAddMusicHandlers = (deps: AddMusicDeps): UploadHandlers<AddMu
         return await deps.lightCopy({ uri, tagsBase64, bitrateKbps: PARROT_LIGHT_COPY.bitrateKbps }, work.signal, async (copy) => {
           await original;
           sending = true;
-          const file = { uri: copy.uri, fileId: parrotLightFileId(fileId), hash: await deps.hashFile(copy.uri), form: "whole" };
+          const file = { uri: copy.uri, hash: await deps.hashFile(copy.uri), form: "whole" as const };
           const pieces = cut({ kind: "range", offset: 0, length: copy.sizeBytes }, TRACK_FILE_CHUNK_SIZE_BYTES);
-          return { fileId: file.fileId, ...(await storeFile(file, pieces, pieces.map(pieceBytes))) };
+          const { stored } = await storeFile(file, pieces, pieces.map(pieceBytes));
+          return { fileId: parrotLightFileId(fileId), ...stored };
         });
       } catch (error) {
         if (sending || work.signal.aborted) throw error;

@@ -2,9 +2,7 @@
 // app's `send` prepares, seals and stores one file part by part, and `publish` then adds stored files to the library.
 // Every step is on disk before the next one starts, so a killed app or a network cut loses at most the part in flight.
 import { UPLOAD_RECHECK_AFTER_MS } from "@space/shared/storageLeftovers";
-import { classifyUploadError, type UploadFailure } from "./errors";
-
-export { classifyUploadError, type UploadFailure };
+import { classifyUploadError, type UploadFailure } from "@space/shared/uploadErrors";
 
 /** An import above this waits for Wi-Fi while the phone is on mobile data. */
 export const MOBILE_DATA_LIMIT_BYTES = 100_000_000;

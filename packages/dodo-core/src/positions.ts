@@ -3,9 +3,10 @@
  * latest one to the encrypted library now and then. `mergeReadingPosition` decides what a save that arrives late may
  * still change, without comparing the devices' clocks. How a profile wants its books to look goes the same way
  * (DODO-READ-06): the last look sent is the one kept. So do its bookmarks and highlights (DODO-READ-07), one by one: one
- * removed on any device stays removed.
+ * removed on any device stays removed. And so does how it reads a series of comics (DODO-LIB-07), choice by choice.
  */
-import type { DodoLibraryOp, ReadingLook, ReadingLookRow, ReadingMarkRow, ReadingPositionRow } from "@space/dodo-library-db-definition";
+import { SHOWN_KIND_SQL, type DodoLibraryOp, type ReadingLook, type ReadingLookRow, type ReadingMarkRow, type ReadingPositionRow } from "@space/dodo-library-db-definition";
+import { comicViewOf, type ComicShelf, type ComicView, type ComicViewRow } from "./comicView";
 import { DEFAULT_READING_LOOK, readingLookOf, sameLook } from "./look";
 import { readingMarkRowOf } from "./marks";
 
@@ -53,9 +54,13 @@ export const readingPositionOf = (row: ReadingPositionSqlRow): ReadingPositionRo
   savedAt: row.saved_at,
 });
 
-/** Every book row with the row its places are kept under, for `bookLeadsOf`. */
-export const BOOK_LEADS_SQL = "SELECT id, COALESCE(joined_to, id) AS lead FROM books";
-export const bookLeadsOf = (rows: readonly { id: string; lead: string }[]): ReadonlyMap<string, string> => new Map(rows.map(({ id, lead }) => [id, lead]));
+/** Every book row with what its reading is kept under, for `readBooksOf`. */
+export const READ_BOOKS_SQL = `SELECT b.id, COALESCE(b.joined_to, b.id) AS lead, COALESCE(b.series_id, b.id) AS ownerId, ${SHOWN_KIND_SQL} AS kind FROM books b`;
+export type ReadBookSqlRow = { id: string; lead: string } & ComicShelf;
+export const readBooksOf = (rows: readonly ReadBookSqlRow[]): Pick<ReadingRecords, "books" | "shelves"> => ({
+  books: new Map(rows.map(({ id, lead }) => [id, lead])),
+  shelves: new Map(rows.map(({ id, ownerId, kind }) => [id, { ownerId, kind }])),
+});
 
 /** What the library holds about its profiles' reading. */
 export type ReadingRecords = {
@@ -64,13 +69,17 @@ export type ReadingRecords = {
   positions: readonly ReadingPositionRow[];
   looks: readonly ReadingLookRow[];
   marks: readonly ReadingMarkRow[];
+  /** Where each book stands, for `views`. */
+  shelves: ReadonlyMap<string, ComicShelf>;
+  views: readonly ComicViewRow[];
 };
+export const NO_READING_RECORDS: ReadingRecords = { books: new Map(), positions: [], looks: [], marks: [], shelves: new Map(), views: [] };
 
 /** Changes the signed-in account's library. `plan` runs again on the latest library after a conflict; no ops, no save. */
 export type EditReadingRecords = (plan: (library: ReadingRecords) => DodoLibraryOp[]) => Promise<void>;
 
 export type ReadingPlacesOptions = {
-  /** Where this device keeps the places, looks and marks it has not sent. Writes never overlap. */
+  /** Where this device keeps the places, looks, marks and views it has not sent. Writes never overlap. */
   storage: { read: () => Promise<string | null>; write: (text: string) => Promise<void> };
   /** The signed-in account, or null. */
   userId: () => string | null;
@@ -101,9 +110,13 @@ export type ReadingPlaces = {
   marks: (book: { profileId: string; bookId: string; stored: readonly ReadingMarkRow[] }) => ReadingMarkRow[];
   /** A mark was made, got another colour, or was removed. */
   changeMark: (row: ReadingMarkRow, change: MarkChange) => void;
+  /** What the profile chose for the comics of a shelf. `stored` is every choice in the library. */
+  view: (shelf: ViewOwner & { stored: readonly ComicViewRow[] }) => Partial<ComicView>;
+  /** Changes only what `view` holds. */
+  setView: (owner: ViewOwner, view: Partial<ComicView>) => void;
   /** Sends what the signed-in account's library does not have yet. Never rejects: what failed goes out next time. */
   flush: (reason: string) => Promise<void>;
-  /** The profile is gone: its unsent places, look and marks are not sent. */
+  /** The profile is gone: its unsent places, look, marks and views are not sent. */
   drop: (userId: string, profileId: string) => void;
   /** Places being written to the disk or sent, for the quit that waits for them. */
   writes: { pending: () => number; idle: () => Promise<void> };
@@ -113,7 +126,9 @@ type KeptPosition = UnsentPosition & { userId: string };
 type KeptLook = ReadingLookRow & { userId: string };
 type MarkChange = "new" | "changed" | "removed";
 type KeptMark = ReadingMarkRow & { userId: string; change: MarkChange };
-type KeptState = { device: string; unsent: KeptPosition[]; looks: KeptLook[]; marks: KeptMark[] };
+type ViewOwner = { profileId: string } & ComicShelf;
+type KeptView = ComicViewRow & { userId: string };
+type KeptState = { device: string; unsent: KeptPosition[]; looks: KeptLook[]; marks: KeptMark[]; views: KeptView[] };
 
 const isKept = (value: unknown): value is KeptPosition => {
   const kept = value as Partial<KeptPosition> | null;
@@ -137,16 +152,23 @@ const parseKept = (text: string): KeptState => {
     const change = (["new", "changed", "removed"] as const).find((known) => known === kept?.change);
     return row && change && typeof kept?.userId === "string" ? [{ userId: kept.userId, change, ...row }] : [];
   });
-  return { device: state.device, unsent: state.unsent, looks, marks };
+  const views = (Array.isArray(state.views) ? (state.views as (Partial<KeptView> | null)[]) : []).flatMap((kept) =>
+    typeof kept?.userId === "string" && typeof kept.profileId === "string" && typeof kept.ownerId === "string" && kept.kind
+      ? [{ userId: kept.userId, profileId: kept.profileId, ownerId: kept.ownerId, kind: kept.kind, ...comicViewOf(kept) }]
+      : [],
+  );
+  return { device: state.device, unsent: state.unsent, looks, marks, views };
 };
 
 type BookOfProfile = { userId: string; profileId: string; bookId: string };
 const sameBook = (a: BookOfProfile, b: BookOfProfile) => a.userId === b.userId && a.profileId === b.profileId && a.bookId === b.bookId;
 
+const sameOwner = (a: ViewOwner, b: ViewOwner) => a.profileId === b.profileId && a.ownerId === b.ownerId && a.kind === b.kind;
+
 export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlaces => {
   const { storage, userId: signedIn, edit, log, fail } = options;
   const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-  let state: KeptState = { device: "", unsent: [], looks: [], marks: [] };
+  let state: KeptState = { device: "", unsent: [], looks: [], marks: [], views: [] };
   let reading: (BookOfProfile & { fileId: string; base: number }) | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -172,7 +194,7 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
   const flushes = new Set<Promise<void>>();
   let waiting: { userId: string; done: Promise<void> } | null = null;
 
-  const settle = (sent: ReadonlyMap<KeptPosition, ReadingPositionRow | null>, sentLooks: readonly KeptLook[], sentMarks: ReadonlySet<KeptMark>) => {
+  const settle = (sent: ReadonlyMap<KeptPosition, ReadingPositionRow | null>, sentLooks: readonly KeptLook[], sentMarks: ReadonlySet<KeptMark>, sentViews: readonly KeptView[]) => {
     for (const [save, row] of sent) {
       state.unsent = state.unsent.filter((kept) => kept !== save);
       // A place that lost to another device's keeps its base: until the book is opened again this device only moves forward.
@@ -183,7 +205,8 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
     }
     state.looks = state.looks.filter((kept) => !sentLooks.includes(kept));
     state.marks = state.marks.filter((kept) => !sentMarks.has(kept));
-    if (sent.size > 0 || sentLooks.length > 0 || sentMarks.size > 0) keep();
+    state.views = state.views.filter((kept) => !sentViews.includes(kept));
+    if (sent.size > 0 || sentLooks.length > 0 || sentMarks.size > 0 || sentViews.length > 0) keep();
   };
 
   const adopt = (books: ReadingRecords["books"]) => {
@@ -206,7 +229,7 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
     if (timer) clearTimeout(timer);
     timer = null;
     const userId = signedIn();
-    if (!userId || ![...state.unsent, ...state.looks, ...state.marks].some((kept) => kept.userId === userId)) return Promise.resolve();
+    if (!userId || ![...state.unsent, ...state.looks, ...state.marks, ...state.views].some((kept) => kept.userId === userId)) return Promise.resolve();
     if (waiting?.userId === userId) return waiting.done;
     const { promise, resolve } = Promise.withResolvers<void>();
     const mine = { userId, done: promise };
@@ -215,10 +238,11 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
     let sent = new Map<KeptPosition, ReadingPositionRow | null>();
     let sentLooks: KeptLook[] = [];
     let sentMarks = new Set<KeptMark>();
+    let sentViews: KeptView[] = [];
     const started = () => {
       if (waiting === mine) waiting = null;
     };
-    void edit(({ books, positions, looks, marks }) => {
+    void edit(({ books, positions, looks, marks, shelves, views }) => {
       started();
       adopt(books);
       sent = new Map();
@@ -250,12 +274,20 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
           // One that is gone was removed on another device meanwhile.
         } else if (stored ? stored.colour !== row.colour : change === "new") ops.push({ type: "reading_mark.set", payload: row });
       }
+      sentViews = state.views.filter((kept) => kept.userId === userId);
+      const owners = new Set([...shelves.values()].map(({ ownerId }) => ownerId));
+      for (const { userId: _, ...row } of sentViews) {
+        if (!owners.has(row.ownerId)) continue;
+        const stored = views.find((entry) => sameOwner(entry, row));
+        const isNews = (row.direction && row.direction !== stored?.direction) || (row.layout && row.layout !== stored?.layout);
+        if (isNews) ops.push({ type: "comic_view.set", payload: row });
+      }
       return ops;
     })
       .then(
         () => {
-          log(`[places] ${reason}: ${sent.size} places, ${sentLooks.length} looks and ${sentMarks.size} marks sent`);
-          settle(sent, sentLooks, sentMarks);
+          log(`[places] ${reason}: ${sent.size} places, ${sentLooks.length} looks, ${sentMarks.size} marks and ${sentViews.length} views sent`);
+          settle(sent, sentLooks, sentMarks, sentViews);
         },
         (error: unknown) => fail(`[places] ${reason}: not sent, kept for the next time: ${errorText(error)}`)
       )
@@ -294,8 +326,7 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
         else kept.base = reading.base;
         keep();
       }
-      // The exact spot belongs to one file: in another file of the same book only the share read holds.
-      return shown && { fileId: shown.fileId, cfi: shown.fileId === fileId ? shown.cfi : "", fraction: shown.fraction };
+      return shown && { fileId: shown.fileId, cfi: shown.cfi, fraction: shown.fraction };
     },
     move: ({ cfi, fraction }) => {
       if (!reading) return;
@@ -342,14 +373,29 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
       keep();
       timer ??= setTimeout(() => void flush("reading"), options.publishEveryMs);
     },
+    view: ({ stored, ...owner }) => {
+      const userId = signedIn();
+      const unsent = state.views.find((kept) => kept.userId === userId && sameOwner(kept, owner));
+      return { ...comicViewOf(stored.find((row) => sameOwner(row, owner))), ...comicViewOf(unsent) };
+    },
+    setView: ({ profileId, ownerId, kind }, view) => {
+      const userId = signedIn();
+      if (!userId) return;
+      const owner = { profileId, ownerId, kind };
+      const earlier = state.views.find((kept) => kept.userId === userId && sameOwner(kept, owner));
+      state.views = [...state.views.filter((kept) => kept !== earlier), { ...earlier, userId, ...owner, ...comicViewOf(view) }];
+      keep();
+      timer ??= setTimeout(() => void flush("reading"), options.publishEveryMs);
+    },
     flush,
     drop: (userId, profileId) => {
       if (reading?.userId === userId && reading.profileId === profileId) reading = null;
       const theirs = (kept: { userId: string; profileId: string }) => kept.userId === userId && kept.profileId === profileId;
-      if (![...state.unsent, ...state.looks, ...state.marks].some(theirs)) return;
+      if (![...state.unsent, ...state.looks, ...state.marks, ...state.views].some(theirs)) return;
       state.unsent = state.unsent.filter((kept) => !theirs(kept));
       state.looks = state.looks.filter((kept) => !theirs(kept));
       state.marks = state.marks.filter((kept) => !theirs(kept));
+      state.views = state.views.filter((kept) => !theirs(kept));
       keep();
     },
     writes: {

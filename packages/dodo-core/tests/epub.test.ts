@@ -4,6 +4,7 @@
  * @req DODO-FMT-01[dodo]
  * @req DODO-FMT-04[dodo]
  * @req DODO-FMT-05[dodo]
+ * @req DODO-FMT-12[dodo]
  * @req DODO-SYNC-03[dodo]
  * @req DODO-SYNC-07[dodo]
  * @why Dodo reads a book's title, authors, series and cover from the file itself, refuses a file locked by its shop
@@ -23,8 +24,8 @@ const CONTAINER = `<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:ope
 const opf = (metadata: string, manifest = "", spine = "") =>
   `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf"><metadata>${metadata}</metadata><manifest>${manifest}</manifest>${spine}</package>`;
 
-const epub = (metadata: string, manifest = "", more: Zippable = {}) =>
-  zipSync({ mimetype: strToU8("application/epub+zip"), "META-INF/container.xml": strToU8(CONTAINER), "OEBPS/content.opf": strToU8(opf(metadata, manifest)), ...more });
+const epub = (metadata: string, manifest = "", more: Zippable = {}, spine = "") =>
+  zipSync({ mimetype: strToU8("application/epub+zip"), "META-INF/container.xml": strToU8(CONTAINER), "OEBPS/content.opf": strToU8(opf(metadata, manifest, spine)), ...more });
 
 const source = (bytes: Uint8Array): BookFileSource => ({ size: bytes.length, read: async (offset, length) => bytes.slice(offset, offset + length) });
 const infoOf = async (metadata: string) => (await openEpub(source(epub(metadata)))).info;
@@ -95,7 +96,7 @@ describe("what an EPUB says about itself", () => {
   test("a file that says nothing is still a book, titled by its file name", async () => {
     const info = await infoOf("");
     expect(info).toMatchObject({ title: null, authors: [], sortAuthor: "", series: null });
-    const ops = newBookOps({ info, kind: "book", file: { name: "My.Notes.epub", format: "epub", sizeBytes: 1, sha256: "ab", chapters: null, chunks: [] }, audio: null, cover: null, now: 1, hasSeries: () => false });
+    const ops = newBookOps({ info, kind: "book", file: { name: "My.Notes.epub", format: "epub", sizeBytes: 1, sha256: "ab", chapters: null, pageList: null, chunks: [] }, audio: null, cover: null, now: 1, hasSeries: () => false });
     expect(ops.map((op) => op.type)).toEqual(["book.upsert", "book_file.upsert"]);
     expect(ops[0]!.payload).toMatchObject({ title: "My.Notes", sortTitle: "My.Notes" });
   });
@@ -103,6 +104,75 @@ describe("what an EPUB says about itself", () => {
   test("an author without a sorting form is sorted by surname", async () => {
     expect((await infoOf("<dc:creator>Ursula K. Le Guin</dc:creator>")).sortAuthor).toBe("Guin, Ursula K. Le");
     expect((await infoOf("<dc:creator>Homer</dc:creator>")).sortAuthor).toBe("Homer");
+  });
+});
+
+describe("details written the wrong way", () => {
+  const infoOf = async (metadata: string) => (await openEpub(source(epub(metadata)))).info;
+  const authorsOf = async (...names: string[]) => (await infoOf(names.map((name) => `<dc:creator>${name}</dc:creator>`).join(""))).authors;
+
+  test("several people in one entry are several authors", async () => {
+    expect(await authorsOf("Ann Lee, Bob Ray, and Carl Poe")).toEqual(["Ann Lee", "Bob Ray", "Carl Poe"]);
+    expect(await authorsOf("Ann Lee , Bob Ray and Carl Poe")).toEqual(["Ann Lee", "Bob Ray", "Carl Poe"]);
+    expect(await authorsOf("Ann Lee | Bob Ray", "Ann Lee")).toEqual(["Ann Lee", "Bob Ray"]);
+    expect(await authorsOf("Lee, Ann; Ray, Bob;")).toEqual(["Lee, Ann", "Ray, Bob"]);
+    expect(await infoOf(`<dc:creator opf:file-as="Lee, Ann &amp; Ray, Bob">Ann Lee &amp; Bob Ray</dc:creator>`)).toMatchObject({ authors: ["Ann Lee", "Bob Ray"], sortAuthor: "Lee, Ann" });
+  });
+
+  test("one person or one house stays one author", async () => {
+    for (const name of ["Ann Lee, PhD", "W. Ann Lee, M.D.", "Lee, Ann B.", "Ann and Bob Lee", "Lee &amp; Ray", "Institute of Science and Technology", "de la Cruz, Juana Inés"]) {
+      expect(await authorsOf(name)).toEqual([name.replace("&amp;", "&")]);
+    }
+    const whole = "García Márquez, Gabriel José";
+    expect(await infoOf(`<dc:creator opf:file-as="${whole}">${whole}</dc:creator>`)).toMatchObject({ authors: [whole], sortAuthor: whole });
+  });
+
+  test("a sorting form, a letter or a word for nobody left in a name is no part of it", async () => {
+    expect(await authorsOf("Ann Lee [Lee, Ann]")).toEqual(["Ann Lee"]);
+    expect(await authorsOf("Ann J&amp;auml;ger")).toEqual(["Ann Jäger"]);
+    expect(await infoOf("<dc:creator>Unknown</dc:creator><dc:creator>Inconnu(e)</dc:creator>")).toMatchObject({ authors: [], sortAuthor: "" });
+  });
+
+  test("a letter or sign written by its HTML name is read as that sign, once", async () => {
+    const description = async (html: string) => (await infoOf(`<dc:description>${html.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</dc:description>`)).description;
+    expect(await description("<p>&bull; Why&nbsp;C&rsquo;s &ldquo;&Eacute;t&eacute;&rdquo; &hellip;</p><p>&#8226; It&#x2019;s &apos;&Alpha;&alpha;&apos; &euro;5&mdash;&frac12;</p>")).toBe(
+      "\u2022 Why C\u2019s \u201cÉté\u201d \u2026\n\u2022 It\u2019s 'Αα' €5\u2014½"
+    );
+    expect(await description("write &amp;bull; for a dot &amp;lt;b&gt;")).toBe("write &bull; for a dot &lt;b>");
+    expect(await description("AT&T; &nothing; &constructor; &#0;")).toBe("AT&T; &nothing; &constructor; &#0;");
+    expect((await infoOf("<dc:title>Un &amp;eacute;t&amp;eacute; &amp;ndash; 1</dc:title>")).title).toBe("Un été \u2013 1");
+  });
+
+  test("a title loses its HTML, and a shop's number is no title", async () => {
+    expect((await infoOf("<dc:title>Modern C&lt;sup&gt;++&lt;/sup&gt; for a &lt;T&gt;</dc:title>")).title).toBe("Modern C++ for a <T>");
+    expect((await infoOf("<dc:title>500216177</dc:title>")).title).toBeNull();
+    expect((await infoOf("<dc:title>1984</dc:title>")).title).toBe("1984");
+  });
+});
+
+describe("the cover of a book that does not declare it well", () => {
+  const PAGE = `<item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>`;
+  const PICTURE = `<item id="pic" href="img/c.png" media-type="image/png"/>`;
+  const LOGO = `<item id="logo" href="img/logo.png" media-type="image/png"/>`;
+  const FIRST = `<spine><itemref idref="cover"/></spine>`;
+  const page = (body: string) => strToU8(`<html><head><title>Cover</title></head><body>${body}</body></html>`);
+  const coverOf = async (metadata: string, manifest: string, body: string, rest = "") =>
+    (await openEpub(source(epub(metadata, manifest, { "OEBPS/img/c.png": COVER, "OEBPS/img/logo.png": new Uint8Array([9]), "OEBPS/cover.xhtml": page(body) }, rest)))).readCover(1000);
+
+  test("is found by the picture's name, by the guide, or on the cover page", async () => {
+    expect(await coverOf(`<meta name="cover" content="img/c.png"/>`, PAGE + PICTURE, "")).toEqual(COVER);
+    expect(await coverOf(`<meta name="cover" content="img/c.png"/>`, PAGE, "")).toEqual(COVER);
+    expect(await coverOf("", PICTURE, "", `<guide><reference type="cover" href="img/c.png"/></guide>`)).toEqual(COVER);
+    expect(await coverOf("", PAGE + PICTURE, `<h1>Title</h1><img alt="" src="img/c.png"/>`)).toEqual(COVER);
+    expect(await coverOf("", PAGE.replace(`"cover"`, `"page"`) + PICTURE, `<svg><image width="1" xlink:href='img/c.png'/></svg>`, `<guide><reference type="cover" href="cover.xhtml"/></guide>`)).toEqual(COVER);
+  });
+
+  test("is a first page that is one picture and no words, and nothing else", async () => {
+    const undeclared = PAGE.replace(`"cover"`, `"one"`) + PICTURE + LOGO;
+    const first = FIRST.replace("cover", "one");
+    expect(await coverOf("", undeclared, `<img src="img/c.png"/>`, first)).toEqual(COVER);
+    expect(await coverOf("", undeclared, `<img src="img/logo.png"/><p>A publisher</p>`, first)).toBeNull();
+    expect(await coverOf("", undeclared, `<img src="img/logo.png"/><img src="img/c.png"/>`, first)).toBeNull();
   });
 });
 

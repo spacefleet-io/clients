@@ -76,6 +76,7 @@ test("of two ebooks that both fit, none is taken", () => {
 const onShelf = (id: string, title: string, author: string | null, more: Partial<ShelfBook> = {}): ShelfBook => ({
   id,
   title,
+  kind: "book",
   sortTitle: title,
   authors: author === null ? [] : [author],
   sortAuthor: author ?? "",
@@ -86,7 +87,7 @@ const onShelf = (id: string, title: string, author: string | null, more: Partial
   publishedYear: null,
   coverKey: null,
   thumbKey: null,
-  coverIsSquare: false,
+  twinFormat: null,
   format: "epub",
   recordingId: null,
   apartFrom: [],
@@ -111,6 +112,7 @@ test("nothing is asked about two other books, or a book that has both versions",
   expect(asked({ ...ebook, language: "en" }, heard("fr", "The Time Machine", "H. G. Wells", { language: "fr" }))).toEqual([]);
   expect(asked({ ...ebook, recordingId: "mine" }, heard("sound", "The Time Machine", null))).toEqual([]);
   expect(asked(ebook, onShelf("text-2", "The Time Machine", null))).toEqual([]);
+  expect(asked({ ...ebook, kind: "comic" }, heard("sound", "The Time Machine", "H. G. Wells"))).toEqual([]);
 });
 
 test("by hand, a book can be joined to any other version standing alone, the likely ones first", () => {

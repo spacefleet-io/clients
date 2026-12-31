@@ -3,7 +3,7 @@ import type { MediaFormat } from "@/lib/libraryDb";
 import type { MediaPreviewSheets } from "@space/shared/previewSheets";
 import { hlsVariantBandwidthBps } from "@/lib/hlsVariantPick";
 import { formatPlayerTrackLabel } from "@/lib/playerTrackLabel";
-import { SKIP_SOURCE_DETECTED } from "@space/shared/skipMarkers";
+import { SKIP_SOURCE_DETECTED, type SkipMarkerKind } from "@space/shared/skipMarkers";
 import {
   buildScriptMessageCommand,
   type EnvelopeChannel,
@@ -49,6 +49,7 @@ export const oscMenuPrompts = (t: (key: string) => string): OscMenuPrompts => ({
 export const OSC_SKIP_LABEL_KEYS = [
   "skipIntro",
   "skipCredits",
+  "skipRecap",
   "nextEpisode",
   "nextEpisodeIn",
   "openingNextEpisode",
@@ -108,7 +109,7 @@ export type ExternalPlaybackMetadataPayload = {
   } & Partial<OscMenuPrompts>;
   playback: {
     markers: Array<{
-      type: "intro" | "credits";
+      type: SkipMarkerKind;
       startSeconds: number;
       endSeconds: number;
       autoSkip: boolean;
@@ -152,7 +153,7 @@ export const buildExternalPlaybackMetadataPayload = (params: {
   skipLabels?: OscSkipLabels;
   /** PLAY-SKIP-10: show the control bar's skip button (an episode in the library). */
   skipMenu?: boolean;
-  skipMarkers: Array<{ type: "intro" | "credits"; startSeconds: number; endSeconds: number; source?: string; confidence?: number | null }>;
+  skipMarkers: Array<{ type: SkipMarkerKind; startSeconds: number; endSeconds: number; source?: string; confidence?: number | null }>;
   title: string;
   meta: string;
   previousEpisode: { id: string; label: string } | null;
@@ -193,7 +194,7 @@ export const buildExternalPlaybackMetadataPayload = (params: {
         type: marker.type,
         startSeconds: marker.startSeconds,
         endSeconds: marker.endSeconds,
-        // PLAY-SKIP-02: credits are never skipped on their own; the pill offers "Skip credits" and the user presses it.
+        // PLAY-SKIP-02, PLAY-SKIP-12: only an intro skips on its own; the pill offers the rest and the user presses it.
         autoSkip: marker.type === "intro" ? params.autoSkipIntro : false,
         // PLAY-SKIP-03: "Was it right?" only for times this device detected and is unsure of (Chris 2026-11-24).
         ask: marker.source === SKIP_SOURCE_DETECTED && (marker.confidence ?? 0) < 1,

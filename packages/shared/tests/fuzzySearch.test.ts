@@ -179,16 +179,18 @@ describe("the phone search's index and groups (UX-PHONE-12)", () => {
   });
 
   // @req UX-PHONE-12[badger-mobile,parrot]
-  it("has its words in the five languages for both apps, the button named as the desktop palette", () => {
+  it("has its words in the five languages for every app, the button named as the desktop palette", () => {
     for (const language of ["en", "fr", "nl", "de", "es", "pt-BR", undefined]) {
       const badger = phoneSearchStrings("badger", language);
       const parrot = phoneSearchStrings("parrot", language);
+      const dodo = phoneSearchStrings("dodo", language);
       log(`${language}: ${badger.button} | ${badger.placeholder} | ${parrot.placeholder} | ${JSON.stringify([badger.groups, parrot.groups])}`);
       expect(badger.button).toBe(searchPaletteStrings("badger", language).title);
       expect(Object.keys(badger.groups)).toEqual(["shows", "movies", "episodes"]);
       // Genres (PAR-LIB-07): shown once a song carries one. Tags (PAR-PL-06): shown only once a playlist carries one.
       expect(Object.keys(parrot.groups)).toEqual(["artists", "albums", "songs", "genres", "tags"]);
-      for (const strings of [badger, parrot]) {
+      expect(Object.keys(dodo.groups)).toEqual(["books", "authors", "series"]);
+      for (const strings of [badger, parrot, dodo]) {
         for (const value of [strings.button, strings.placeholder, strings.hint, strings.empty, strings.close, strings.clear, ...Object.values(strings.groups)]) {
           expect(value.trim().length).toBeGreaterThan(0);
         }

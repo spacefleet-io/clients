@@ -1,6 +1,7 @@
 // PLAY-SKIP-03/05: the renderer half of the player's "Was it right?" line and Change times panel.
 import { describe, expect, it } from "vitest";
 import type { SkipContribution } from "@space/metadata-client";
+import type { SkipMarkerKind } from "@space/shared/skipMarkers";
 import type { MediaSkipMarker } from "../src/shared/libraryTypes";
 import {
   applySkipEdit,
@@ -11,8 +12,8 @@ import {
 } from "../src/renderer/src/lib/mpvSkipEdit";
 import { buildMediaDetailsFixture } from "./_helpers/mediaDetailsFixture";
 
-const marker = (episodeId: string, type: "intro" | "credits", startSeconds: number, endSeconds: number, source = "detected"): MediaSkipMarker => ({
-  id: `${episodeId}-${type}`,
+const marker = (episodeId: string, type: SkipMarkerKind, startSeconds: number, endSeconds: number, source = "detected"): MediaSkipMarker => ({
+  id: `${episodeId}-${type}-${startSeconds}`,
   mediaId: "show",
   episodeId,
   type,
@@ -118,6 +119,33 @@ describe("[sf-skip] mpv skip edit (PLAY-SKIP-03/05)", () => {
       kind: "preselect",
       scope: "episode",
     });
+  });
+
+  it("with two intros a save changes the closest one, and keeps the recap, preview and credits as they are", async () => {
+    const media = buildShow();
+    media.skipMarkers = [
+      ...media.skipMarkers,
+      marker("e2", "recap", 0, 40, "metadata"),
+      marker("e2", "intro", 1000, 1030, "metadata"),
+      marker("e2", "preview", 1200, 1230, "metadata"),
+    ];
+    const { deps, writes } = makeDeps(media);
+    await applySkipEdit(
+      { action: "save", kind: "intro", startSeconds: 1002, endSeconds: 1033, scope: "episode", durationSeconds: 1290 },
+      deps
+    );
+    console.info("[sf-skip] two-intros writes", JSON.stringify(writes));
+    expect(writes.map((write) => write.episodeId)).toEqual(["e2"]);
+    const rows = writes[0]!.markers
+      .map((row) => [row.type, row.startSeconds, row.endSeconds, row.source])
+      .sort((a, b) => Number(a[1]) - Number(b[1]));
+    expect(rows).toEqual([
+      ["recap", 0, 40, "metadata"],
+      ["intro", 92, 120, "user"],
+      ["intro", 1002, 1033, "user"],
+      ["preview", 1200, 1230, "metadata"],
+      ["credits", 1250, 1290, "detected"],
+    ]);
   });
 
   it("a season save moves the intro of every matched episode and keeps their credits", async () => {

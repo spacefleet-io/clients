@@ -4,7 +4,7 @@
  */
 import { inBlocks, readAudioTags, selectCover, TrackType, type FileSource, type IAudioMetadata } from "@space/library-import/audioFile";
 import { contentSetHash } from "@space/shared/contentId";
-import { cleanName, isbnOf, LANGUAGE_CODES, LockedBookError, MAX_DESCRIPTION_CHARS, plainText, sortName, type BookInfo, type BookLock } from "./bookInfo";
+import { cleanName, isbnOf, LANGUAGE_CODES, LockedBookError, MAX_DESCRIPTION_CHARS, plainText, sortName, spacedName, titleOfFile, type BookInfo, type BookLock } from "./bookInfo";
 import { withinCaps } from "./cover";
 import { MIME } from "./recordingFiles";
 
@@ -114,8 +114,8 @@ const namesIn = (texts: readonly string[]): string[] => {
   const names = texts
     .flatMap((text) => text.split(/[;/&]/))
     .flatMap((text) => {
-      const parts = text.split(", ").map(cleanName);
-      return parts.every((part) => part.includes(" ")) ? parts : [cleanName(text)];
+      const parts = text.split(", ").map(spacedName);
+      return parts.every((part) => part.includes(" ")) ? parts : [spacedName(text)];
     });
   return [...new Set(names)].filter(Boolean);
 };
@@ -126,15 +126,19 @@ const DISC_ENDING = new RegExp(`[\\s,:;([-]+(?:${DISC_WORDS})\\s*\\d+[)\\]]?\\s*
 /** A folder that holds one disc or part of the book named by the folder above it. */
 const DISC_FOLDER = new RegExp(`^(?:${DISC_WORDS}|part|partie|deel|teil|parte)[\\s_-]*\\d+$`, "i");
 
+/** A name that ends with who reads it: "Traction - Performed by Kevin Pierce". */
+const READER_ENDING = /\s*(?:[-–,:;]\s*|\()(?:narrated|performed|read) by\s+([^()]+?)\)?\s*$/i;
+/** The line of a comment that names the narrator, as the shops' own details are often copied there. */
+const NARRATED_BY = /^[ \t]*(?:narrated|performed|read) by[ \t]*:[ \t]*(\S.*)$/im;
+
 const bookTitle = (text: string | undefined): string | null => {
-  const title = cleanName(text ?? "");
-  return title.replace(UNABRIDGED, "") || title || null;
+  const title = spacedName(text ?? "");
+  return title.replace(UNABRIDGED, "").replace(READER_ENDING, "").replace(UNABRIDGED, "") || title || null;
 };
 const albumTitle = (text: string | undefined): string | null => {
   const album = bookTitle(text);
   return album && (bookTitle(album.replace(DISC_ENDING, "")) ?? album);
 };
-const withoutExtension = (name: string) => cleanName(name.replace(/\.[a-z0-9]{2,4}$/i, "")) || name;
 
 /** Sound files name their language in three letters, or in a word. */
 const languageOf = (text: string | undefined): string | null => {
@@ -153,13 +157,18 @@ const detailsOf = (metadata: IAudioMetadata, name: string): Pick<AudioPart, "alb
   const album = albumTitle(common.album);
   const title = bookTitle(common.title);
 
-  const artists = common.albumArtist ? [common.albumArtist] : common.artists?.length ? common.artists : [common.artist ?? ""];
-  const listed = namesIn(artists);
-  const narrator = other.get("narrator") ?? other.get("©nrt");
+  const artists = namesIn(common.artists?.length ? common.artists : [common.artist ?? ""]);
+  const listed = common.albumArtist ? namesIn([common.albumArtist]) : artists;
+  const narrator =
+    other.get("narrator") ??
+    other.get("©nrt") ??
+    common.comments?.map(({ text }) => NARRATED_BY.exec(text ?? "")?.[1]).find(Boolean) ??
+    READER_ENDING.exec((common.album ?? "").replace(UNABRIDGED, ""))?.[1];
   const told = namesIn(narrator ? [narrator] : (common.composers ?? []));
-  const others = listed.filter((author) => !told.includes(author));
-  // "Author, Narrator" is common as the artist. Someone listed alone wrote the book, and reads it only when a tag says so.
-  const authors = others.length ? others : listed;
+  const besides = (names: string[]) => names.filter((name) => !told.includes(name));
+  // "Author, Narrator" is common as the artist, and some files list the narrators alone as the album's artist. Someone
+  // listed alone everywhere wrote the book, and reads it only when the file says so.
+  const authors = [besides(listed), narrator ? besides(artists) : [], listed].find((names) => names.length > 0) ?? [];
   const narrators = narrator ? told : told.filter((each) => !authors.includes(each));
 
   const series = cleanName(other.get("series") ?? common.movement ?? "");
@@ -170,7 +179,7 @@ const detailsOf = (metadata: IAudioMetadata, name: string): Pick<AudioPart, "alb
     title,
     narrators,
     info: {
-      title: album ?? title ?? withoutExtension(name),
+      title: album ?? title ?? titleOfFile(name),
       sortTitle: (album ? common.albumSort : common.titleSort) ?? null,
       authors,
       sortAuthor: authors[0] ? sortName(authors[0]) : "",
@@ -188,7 +197,7 @@ const chaptersOf = ({ format }: IAudioMetadata, durationMs: number): AudioChapte
   const byStart = new Map<number, AudioChapter>();
   for (const { title, start, timeScale } of format.chapters ?? []) {
     const startMs = Math.round((start / (timeScale || 1)) * 1000);
-    if (startMs >= 0 && startMs < durationMs && !byStart.has(startMs)) byStart.set(startMs, { title: cleanName(title), startMs });
+    if (startMs >= 0 && startMs < durationMs && !byStart.has(startMs)) byStart.set(startMs, { title: spacedName(title), startMs });
   }
   return [...byStart.values()].sort((a, b) => a.startMs - b.startMs);
 };
@@ -325,14 +334,14 @@ export const joinAudioParts = (parts: readonly AudioPart[], folder: string | nul
   const titled = titles.size > 1 && !titles.has(null);
   let startMs = 0;
   const chapters = parts.flatMap((part) => {
-    const own = part.chapters.length || alone ? part.chapters : [{ title: titled ? part.title! : withoutExtension(part.name), startMs: 0 }];
+    const own = part.chapters.length || alone ? part.chapters : [{ title: titled ? part.title! : titleOfFile(part.name), startMs: 0 }];
     const placed = own.map((chapter) => ({ ...chapter, startMs: startMs + chapter.startMs }));
     startMs += part.durationMs;
     return placed;
   });
   return {
     format: lead.format,
-    info: alone || lead.album ? lead.info : { ...lead.info, title: bookTitle(folder ?? undefined) ?? withoutExtension(lead.name) },
+    info: alone || lead.album ? lead.info : { ...lead.info, title: bookTitle(folder ?? undefined) ?? titleOfFile(lead.name) },
     narrators: lead.narrators,
     durationMs: startMs,
     parts: parts.map(({ name, sizeBytes, durationMs }) => ({ name, sizeBytes, durationMs })),

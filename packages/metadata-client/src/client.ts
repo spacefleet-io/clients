@@ -165,10 +165,14 @@ export type LookupBody = Record<string, unknown> & {
     | "skipContribution";
 };
 
-/** One movie, or one episode of a show. `durationSeconds` (the file's length) only closes an end-of-file credits time. */
+/**
+ * One movie, or one episode of a show. `durationSeconds` (the file's length) picks the times measured on that version
+ * and closes a time that runs to the end of the file. `segments: "all"` asks for every segment, recap and preview
+ * included; without it the service answers at most one intro and one credits.
+ */
 export type SkipMarkersRequest =
   | { type: "movie"; id: number; durationSeconds?: number }
-  | { type: "tv"; id: number; season: number; episode: number; durationSeconds?: number };
+  | { type: "tv"; id: number; season: number; episode: number; durationSeconds?: number; segments?: "all" };
 
 /**
  * The two refusals the service sends before it has taken the ticket (META-ANON-05): 429 `rate_limited` (the per-connection

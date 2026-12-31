@@ -7,7 +7,7 @@
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "bun:test";
-import { parrotChunkKey, parrotTrackIds } from "../src/ids";
+import { parrotTrackIds } from "../src/ids";
 import { sha256Hex } from "../src/hash";
 import { testLog } from "./helpers";
 
@@ -68,11 +68,5 @@ describe("parrot ids", () => {
     expect(variants.otherAlbumArtist.albumArtistId).not.toBe(base.artistId);
     expect(variants.otherAlbumArtist.artistId).toBe(base.artistId);
     expect(variants.otherAlbumArtist.albumId).not.toBe(base.albumId);
-  });
-
-  it("pads chunk keys with zeros", () => {
-    expect(parrotChunkKey("tf-abc", 0)).toBe("tf-abc/chunk-00000");
-    expect(parrotChunkKey("tf-abc", 42)).toBe("tf-abc/chunk-00042");
-    expect(parrotChunkKey("tf-abc", 123456)).toBe("tf-abc/chunk-123456");
   });
 });

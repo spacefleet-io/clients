@@ -248,6 +248,35 @@ describe("mpv external metadata helpers", () => {
     }
   });
 
+  // @req PLAY-SKIP-12[badger-desktop]
+  it("[sf-skip] sends every segment; only intros may skip by themselves", () => {
+    const payload = buildExternalPlaybackMetadataPayload({
+      subtitlesOffLabel: "Off",
+      subtitles: [],
+      chapters: [],
+      audioOptions: [],
+      skipMarkers: [
+        { type: "recap", startSeconds: 0, endSeconds: 30 },
+        { type: "intro", startSeconds: 30, endSeconds: 90 },
+        { type: "intro", startSeconds: 1000, endSeconds: 1060 },
+        { type: "preview", startSeconds: 1300, endSeconds: 1330 },
+      ],
+      title: "",
+      meta: "",
+      previousEpisode: null,
+      nextEpisode: null,
+      autoplayNextEpisode: true,
+      autoSkipIntro: true,
+    });
+    console.info("[sf-skip] markers sent", JSON.stringify(payload.playback.markers));
+    expect(payload.playback.markers.map((marker) => [marker.type, marker.startSeconds, marker.autoSkip])).toEqual([
+      ["recap", 0, false],
+      ["intro", 30, true],
+      ["intro", 1000, true],
+      ["preview", 1300, false],
+    ]);
+  });
+
   it("builds playback metadata payloads from subtitles, chapters, audio, and skip markers", () => {
     const payload = buildExternalPlaybackMetadataPayload({
       subtitlesOffLabel: "Off",
@@ -566,6 +595,7 @@ describe("mpv external metadata helpers", () => {
       }
     }
     expect(texts.fr!.skipIntro).toBe("Passer le générique");
+    expect(texts.en).toMatchObject({ skipRecap: "Skip recap" });
     expect(texts.fr!.askedIntro).toBe("Générique passé. C’était bien\u202f?");
     const commands = buildExternalMetadataCommands(
       buildExternalPlaybackMetadataPayload({

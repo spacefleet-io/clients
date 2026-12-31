@@ -8,8 +8,10 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./deflate": "./src/deflate.ts",
     "./import-card": "./src/importCard.tsx",
     "./import-words": "./src/importWords.ts",
+    "./lanes": "./src/lanes.ts",
     "./queue": "./src/queue.ts",
     "./storage": "./src/storage.ts",
     "./package.json": "./package.json"
@@ -36,10 +38,10 @@
     "react-native": "^0.89.0"
   },
   "devDependencies": {
-    "@react-native/typescript-config": "0.89.0",
+    "@react-native/typescript-config": "0.89.1",
     "@types/react": "^19.3.4",
     "react": "19.3.1",
-    "react-native": "npm:react-native-tvos@0.89.0-0",
+    "react-native": "npm:react-native-tvos@0.89.1-0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.2"
   }

@@ -153,10 +153,10 @@ export type LabelsPayload = z.infer<typeof labelsPayloadSchema>;
  *   `parsed.autoplayNextEpisode`,
  *   `parsed.fallbackCountdownSeconds`,
  *   `parsed.skipMenu` (PLAY-SKIP-10: the control bar's skip button).
- * A credits marker's `autoSkip` is always false (PLAY-SKIP-02); sf.lua forces it false too.
+ * Only an intro's `autoSkip` can be true (PLAY-SKIP-02, PLAY-SKIP-12); sf.lua forces the others false too.
  */
 export const skipMarkerSchema = z.object({
-  type: z.enum(["intro", "credits"]),
+  type: z.enum(["intro", "recap", "credits", "preview"]),
   startSeconds: z.number(),
   endSeconds: z.number(),
   autoSkip: z.boolean().optional(),

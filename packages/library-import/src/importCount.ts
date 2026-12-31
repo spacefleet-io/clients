@@ -12,6 +12,8 @@ export type ImportProgress = {
   bytesTotal: number;
   /** Library snapshots published so far in this import; each one is a library with more to show. */
   published: number;
+  /** The connection is lost: what is left waits for it (INGS-RESUME-01). */
+  waiting: boolean;
 };
 
 export type ImportResult = {
@@ -55,6 +57,7 @@ export const createImportCount = (files: readonly string[], options: { sizes?: r
     bytesDone: 0,
     bytesTotal: sum(sizeOf.values()),
     published: 0,
+    waiting: false,
   };
   // Bytes of whole files through (stored, already there or failed) and the bytes sent so far of files still uploading.
   let filesBytes = 0;

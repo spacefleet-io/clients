@@ -399,6 +399,32 @@ describe("runParrotOriginalConversion", () => {
     expect(w.orphans()).toEqual([]);
   });
 
+  it("@req PRIV-SRV-06 a pass an earlier version left half done starts afresh, and its old-named pieces go", async () => {
+    const w = world();
+    const oldNamed = [0, 1].map((idx) => buildMediaObjectKey(PLACEMENT, `tf-1/split-before-0000${idx}`));
+    for (const key of oldNamed) w.store.set(key, seal(new Uint8Array([1])));
+    let memory: ParrotOriginalConversionMemory | null = {
+      pending: {
+        "tf-1": {
+          attempt: "before",
+          oldKeys: [oldKey("tf-1", 0), oldKey("tf-1", 1)],
+          newKeys: oldNamed,
+          albumId: null,
+          publishedAt: null,
+        },
+      },
+      skipped: {},
+    };
+    const report = await runParrotOriginalConversion(
+      w.args({ memory: { read: () => memory, write: (next) => void (memory = structuredClone(next)) } })
+    );
+    console.info(T, "after", { report, stored: [...w.store.keys()] });
+    expect(report).toMatchObject({ converted: 1, failed: 0 });
+    expect(oldNamed.filter((key) => w.store.has(key))).toEqual([]);
+    expect(w.orphans()).toEqual([]);
+    expect(memory?.pending).toEqual({});
+  });
+
   it("@req PAR-FMT-01 a song another device stored again meanwhile keeps that device's chunks; only this device's pieces go", async () => {
     const w = world();
     const other = buildMediaObjectKey(PLACEMENT, "tf-1/chunk-other");
@@ -446,8 +472,7 @@ describe("runParrotOriginalConversion", () => {
     expect(w.chunks()).toEqual([{ objectKey: other }]);
     expect(w.store.has(other)).toBe(true);
     // The pass's own pieces are gone; the first device's old chunks are not this pass's to remove.
-    expect(w.orphans([oldKey("tf-1", 0), oldKey("tf-1", 1)]).filter((key) => key.includes("/covers/"))).toEqual([]);
-    expect([...w.store.keys()].filter((key) => key.includes("/split-"))).toEqual([]);
+    expect(w.orphans([oldKey("tf-1", 0), oldKey("tf-1", 1)])).toEqual([]);
     expect(w.memory()!.pending).toEqual({});
   });
 

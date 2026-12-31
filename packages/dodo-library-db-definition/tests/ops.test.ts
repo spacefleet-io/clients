@@ -5,8 +5,10 @@ import {
   DodoLibraryTooNewError,
   dodoLibraryMigrationStatements,
   dodoOpStatements,
+  SHOWN_KIND_SQL,
   type BookRow,
   type BookAudio,
+  type ComicPageList,
   type DodoLibraryOp,
 } from "../src/index";
 
@@ -44,14 +46,17 @@ const book = (id: string, more: Partial<BookRow> = {}): DodoLibraryOp => ({
   },
 });
 
-const file = (id: string, bookId: string, keys: string[], audio: BookAudio | null = null): DodoLibraryOp => ({
+const file = (id: string, bookId: string, keys: string[], audio: BookAudio | null = null, pageList?: ComicPageList): DodoLibraryOp => ({
   type: "book_file.upsert",
   payload: {
     file: { id, bookId, format: "epub", name: `${id}.epub`, sizeBytes: keys.length * 10, sha256: `sha-${id}`, createdAt: 1, chapters: [] },
     chunks: keys.map((objectKey, idx) => ({ idx, objectKey, plainOffset: idx * 10, plainSize: 10 })),
     audio,
+    ...(pageList && { pageList }),
   },
 });
+
+const PAGE_LIST: ComicPageList = { rightToLeft: true, files: [[70, 900], [50, 800]], pages: [1, 0] };
 
 const series: DodoLibraryOp = { type: "series.upsert", payload: { id: "s1", title: "Voyages", sortTitle: "Voyages" } };
 
@@ -64,6 +69,19 @@ describe("Dodo library ops", () => {
       { title: "Renamed", authors: '["Jules Verne","Hetzel"]', series_id: null, cover_object_key: null },
     ]);
     expect(ids("book_file_chunks", "object_key")).toEqual(["k0", "k1"]);
+  });
+
+  // @req DODO-FMT-13[dodo]
+  it("keeps where the pages of a comic are until the comic is deleted, whoever sends its file again", () => {
+    const { db, apply } = library();
+    const lists = () => db.query<{ pages: string }, []>("SELECT pages FROM comic_pages").all().map(({ pages }) => JSON.parse(pages));
+    apply(book("b1"), file("f1", "b1", ["k0"], null, PAGE_LIST));
+    expect(lists()).toEqual([PAGE_LIST]);
+    // An older app sends no list.
+    apply(file("f1", "b1", ["k1"]));
+    expect(lists()).toEqual([PAGE_LIST]);
+    apply({ type: "book.delete", payload: { id: "b1" } });
+    expect(lists()).toEqual([]);
   });
 
   it("replaces every piece of a file sealed again with fewer pieces", () => {
@@ -144,6 +162,55 @@ describe("Dodo library ops", () => {
     expect(ids("reading_marks")).toEqual(["m1", "m3"]);
     apply({ type: "book.delete", payload: { id: "b1" } });
     expect(ids("reading_marks")).toEqual(["m3"]);
+  });
+
+  // @req DODO-FMT-09[dodo]
+  it("keeps the type the user chose for a book through any later import of it", () => {
+    const { db, apply } = library();
+    const shown = () => db.query(`SELECT ${SHOWN_KIND_SQL} AS kind FROM books b`).get();
+    apply(book("b1", { kind: "comic" }));
+    expect(shown()).toEqual({ kind: "comic" });
+    apply({ type: "book.move", payload: { id: "b1", kind: "manga" } }, book("b1", { kind: "comic", title: "Renamed" }));
+    expect(shown()).toEqual({ kind: "manga" });
+  });
+
+  // @req DODO-LIB-07[dodo]
+  it("never leaves a comic joined to an audiobook, whichever change arrives first", () => {
+    const { db, apply } = library();
+    const rows = () => db.query(`SELECT b.id, ${SHOWN_KIND_SQL}, b.joined_to FROM books b ORDER BY b.id`).values();
+    const join: DodoLibraryOp = { type: "book.join", payload: { id: "r1", to: "b1" } };
+    const move = (id: string, kind: "comic" | "book"): DodoLibraryOp => ({ type: "book.move", payload: { id, kind } });
+    apply(book("b1"), book("r1"), move("b1", "comic"), join);
+    expect(rows()).toEqual([["b1", "comic", null], ["r1", "book", null]]);
+    apply(move("b1", "book"), join, move("b1", "comic"), move("r1", "comic"));
+    expect(rows()).toEqual([["b1", "book", null], ["r1", "book", "b1"]]);
+  });
+
+  // @req DODO-FMT-09[dodo]
+  it("keeps the direction and the view a profile chose for each type of a series, apart, and gone with the last volume or the profile", () => {
+    const { db, apply } = library();
+    const views = (profile: string) =>
+      db.query("SELECT owner_id, kind, direction, layout FROM comic_views WHERE profile_id = ? ORDER BY owner_id, kind").values(profile);
+    const set = (profileId: string, ownerId: string, view: { direction?: "ltr" | "rtl"; layout?: "page" | "scroll" }): DodoLibraryOp => ({
+      type: "comic_view.set",
+      payload: { profileId, ownerId, kind: "comic", ...view },
+    });
+    apply(series, book("b1", { kind: "comic", seriesId: "s1" }), book("b2", { kind: "comic", seriesId: "s1" }), book("b3", { kind: "comic" }));
+    apply(set("ann", "s1", { direction: "rtl" }), set("ann", "s1", { layout: "scroll" }), set("ann", "b3", { layout: "page" }), set("ben", "s1", { direction: "ltr" }));
+    expect(views("ann")).toEqual([["b3", "comic", null, "page"], ["s1", "comic", "rtl", "scroll"]]);
+
+    // Volume 1 is a manga: it is still read the way each profile chose. A choice made for the manga is not undone by moving volume 2.
+    apply({ type: "book.move", payload: { id: "b1", kind: "manga" } });
+    expect(views("ann")).toEqual([["b3", "comic", null, "page"], ["s1", "comic", "rtl", "scroll"], ["s1", "manga", "rtl", "scroll"]]);
+    apply({ type: "comic_view.set", payload: { profileId: "ben", ownerId: "s1", kind: "manga", direction: "rtl" } }, { type: "book.move", payload: { id: "b2", kind: "manga" } });
+    expect(views("ben")).toEqual([["s1", "comic", "ltr", null], ["s1", "manga", "rtl", null]]);
+
+    apply({ type: "book.delete", payload: { id: "b1" } }, { type: "book.delete", payload: { id: "b3" } });
+    expect(views("ann")).toEqual([["s1", "comic", "rtl", "scroll"], ["s1", "manga", "rtl", "scroll"]]);
+    apply({ type: "profile_reading.clear", payload: { profileId: "ann" } });
+    expect([views("ann"), views("ben").length]).toEqual([[], 2]);
+    apply({ type: "book.delete", payload: { id: "b2" } });
+    expect(views("ben")).toEqual([]);
   });
 
   // @req DODO-SYNC-05[dodo]
@@ -234,10 +301,64 @@ describe("Dodo library schema", () => {
     expect(db.query("SELECT joined_to FROM books").all()).toEqual([]);
   });
 
+  // @req DODO-FMT-09[dodo]
+  it("changes nothing in a library made before comics, and takes what a device had not sent yet", () => {
+    const made: DodoLibraryOp[] = [
+      series,
+      book("b1", { seriesId: "s1", seriesPosition: 1 }),
+      file("f1", "b1", ["k1"]),
+      book("r1"),
+      file("g1", "r1", ["k2"], { narrators: ["Ann"], durationMs: 9, parts: [], chapters: [] }),
+      { type: "reading_position.set", payload: { profileId: "ann", bookId: "b1", fileId: "f1", cfi: "one", fraction: 0.2, seq: 1, device: "d", savedAt: 5 } },
+    ];
+    const unsent: DodoLibraryOp[] = [
+      book("b2", { seriesId: "s1", seriesPosition: 2 }),
+      file("f2", "b2", ["k3"]),
+      { type: "reading_position.set", payload: { profileId: "ann", bookId: "b1", fileId: "f1", cfi: "two", fraction: 0.4, seq: 2, device: "d", savedAt: 6 } },
+      { type: "reading_look.set", payload: { profileId: "ann", font: "serif", textSize: 120, lineSpacing: null, margins: "wide", page: "dark" } },
+      { type: "reading_mark.set", payload: { id: "m1", profileId: "ann", bookId: "b1", fileId: "f1", kind: "bookmark", cfi: "at", fraction: 0.3, text: "", chapter: null, colour: null, createdAt: 7 } },
+    ];
+    const db = new Database(":memory:");
+    const apply = (ops: DodoLibraryOp[]) => {
+      for (const op of ops) for (const { sql, params } of dodoOpStatements(op)) db.query(sql).run(...params);
+    };
+    const tables = ["series", "books", "book_files", "book_file_chunks", "audiobooks", "reading_positions", "reading_looks", "reading_marks", "books_apart"];
+    const contents = () => Object.fromEntries(tables.map((table) => [table, db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all() as object[]]));
+    const comics = dodoLibraryMigrationStatements(8);
+    for (const sql of dodoLibraryMigrationStatements(0).slice(0, -comics.length)) db.run(sql);
+    apply(made);
+    // Joined by the version before, whose words did not know the types.
+    db.run("UPDATE books SET joined_to = 'b1' WHERE id = 'r1'");
+    const before = contents();
+    for (const sql of comics) db.run(sql);
+    const books = before.books!.map((row) => ({ ...row, picked_kind: null }));
+    expect(contents()).toEqual({ ...before, books });
+
+    apply(unsent);
+    const now = library();
+    now.apply(...made, { type: "book.join", payload: { id: "r1", to: "b1" } }, ...unsent);
+    expect(contents()).toEqual(Object.fromEntries(tables.map((table) => [table, now.db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all() as object[]])));
+  });
+
+  // @req DODO-FMT-13[dodo]
+  it("gives a library an older app made a place for the pages of a comic, and that app still opens it", () => {
+    const { db, apply } = library();
+    apply(book("b1"), file("f1", "b1", ["k0"]));
+    db.run("DROP TABLE comic_pages");
+    // The second time as at every later opening.
+    for (let times = 0; times < 2; times++) for (const sql of dodoLibraryMigrationStatements(DODO_LIBRARY_SCHEMA_VERSION)) db.run(sql);
+    apply(file("f1", "b1", ["k0"], null, PAGE_LIST));
+    expect(db.query("SELECT book_file_id FROM comic_pages").all()).toEqual([{ book_file_id: "f1" }]);
+    // What an older app goes by: it refuses a higher number.
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 9 });
+  });
+
   it("leaves an up-to-date file alone and refuses a newer one", () => {
     const { db } = library();
     expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: DODO_LIBRARY_SCHEMA_VERSION });
-    expect(dodoLibraryMigrationStatements(DODO_LIBRARY_SCHEMA_VERSION)).toEqual([]);
+    const before = db.query("SELECT * FROM sqlite_schema").all();
+    for (const sql of dodoLibraryMigrationStatements(DODO_LIBRARY_SCHEMA_VERSION)) db.run(sql);
+    expect(db.query("SELECT * FROM sqlite_schema").all()).toEqual(before);
     expect(() => dodoLibraryMigrationStatements(DODO_LIBRARY_SCHEMA_VERSION + 1)).toThrow(DodoLibraryTooNewError);
   });
 });

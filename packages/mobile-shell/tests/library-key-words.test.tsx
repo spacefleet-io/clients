@@ -376,6 +376,15 @@ describe("LibraryKeyWordsInput", () => {
     expect(message()).toHaveLength(0);
   });
 
+  // @bugfix @regression-proof (#9065): with boxes 1 to 4 empty, a wrong word in box 12 was called word 8.
+  it("a wrong word is reported by the number of its box, also when boxes before it are empty", () => {
+    const { last } = mountInput();
+    for (let n = 5; n <= 11; n += 1) typeInto(n, key.words[n - 1]!);
+    typeInto(12, "zzzz");
+    dump("wrong word after empty boxes");
+    expect(last()?.[1]).toMatchObject({ status: "unknownWord", position: 12, typed: "zzzz" });
+  });
+
   it("a whole phrase pasted into any box fills all 12, numbered or not, and reads as the key", () => {
     const { last } = mountInput();
     const numbered = key.words.map((word, i) => `${i + 1}. ${word.toUpperCase()}`).join("\n");

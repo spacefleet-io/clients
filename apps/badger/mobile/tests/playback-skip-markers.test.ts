@@ -44,6 +44,45 @@ describe("selectPillAction", () => {
   });
 });
 
+// @req PLAY-SKIP-12[badger-mobile,badger-tv]
+describe("recap, preview and several intros", () => {
+  const segments: PillConfig["markers"] = [
+    { type: "recap", startSeconds: 0, endSeconds: 40 },
+    { type: "intro", startSeconds: 30, endSeconds: 90 },
+    { type: "intro", startSeconds: 1000, endSeconds: 1060 },
+    { type: "preview", startSeconds: 1300, endSeconds: 1400 },
+  ];
+  const cfg = config({ markers: segments, autoSkipIntro: true });
+
+  it("offers Skip recap, which seeks to the recap's end, and nothing on a preview", () => {
+    const recap = selectPillAction(10, 1400, cfg);
+    const preview = selectPillAction(1310, 1400, cfg);
+    console.info("playback-skip-markers: recap/preview", JSON.stringify({ recap, preview }));
+    expect(recap).toMatchObject({ kind: "skip_recap", labelKey: "player.skip.recap", seekToSeconds: 40, autoSkip: false });
+    expect(preview).toBeNull();
+  });
+  it("an intro wins over a recap, a preview hides neither a recap nor the next episode", () => {
+    expect(selectPillAction(35, 1400, cfg)?.kind).toBe("skip_intro");
+    expect(selectPillAction(1390, 1400, cfg)).toMatchObject({ kind: "next_episode", endOfMediaFallback: true });
+    expect(selectPillAction(1390, 1400, { ...cfg, hasNextEpisode: false })).toBeNull();
+    const overlap = config({ markers: [{ type: "preview", startSeconds: 0, endSeconds: 40 }, segments[0]!] });
+    expect(selectPillAction(10, 1400, overlap)?.kind).toBe("skip_recap");
+  });
+  it("skips each intro by itself and never a recap or preview", () => {
+    const state = createAutoSkipState();
+    const fired: Array<{ at: number; kind?: string }> = [];
+    for (let t = 0; t < 1400; t++) {
+      const step = stepAutoSkip(state, { timePos: t, duration: 1400, paused: false }, cfg);
+      if (step.fire) fired.push({ at: t, kind: step.action?.kind });
+    }
+    console.info("playback-skip-markers: fired", JSON.stringify(fired));
+    expect(fired).toEqual([
+      { at: 35, kind: "skip_intro" },
+      { at: 1005, kind: "skip_intro" },
+    ]);
+  });
+});
+
 describe("stepAutoSkip", () => {
   it("fires once after 5 s of media time inside the intro", () => {
     const state = createAutoSkipState();

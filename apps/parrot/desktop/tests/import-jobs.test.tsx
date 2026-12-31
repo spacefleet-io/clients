@@ -41,6 +41,7 @@ const status = (patch: Partial<ParrotImportStatus>): ParrotImportStatus => ({
   bytesDone: 0,
   bytesTotal: 0,
   published: 0,
+  waiting: false,
   currentFile: null,
   error: null,
   ...patch,

@@ -1,22 +1,27 @@
-import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { audiobookHash, describeAudio, joinAudioParts, NotAnAudiobookError, partFailure, readAudioCover, type AudioFormat, type DescribedAudio } from "@space/dodo-core/audio";
-import { dodoBookIds, dodoChunkKey, newBookOps } from "@space/dodo-core/bookOps";
-import { LockedBookError, type BookInfo } from "@space/dodo-core/bookInfo";
+import { dodoBookIds, newBookOps } from "@space/dodo-core/bookOps";
+import { type BookInfo, LockedBookError, withMissingFrom } from "@space/dodo-core/bookInfo";
+import { withFileName } from "@space/dodo-core/comicName";
+import { withinCaps } from "@space/dodo-core/cover";
 import { describeBook, type DescribedBook } from "@space/dodo-core/describe";
-import { isPdf } from "@space/dodo-core/pdf";
+import { readOpf } from "@space/dodo-core/epub";
+import { isPdf, PDF_HEAD_BYTES } from "@space/dodo-core/pdf";
+import { isRar } from "@space/dodo-core/rar";
 import { createVersionMatcher, VERSION_CANDIDATES_SQL, type VersionCandidateRow, versionBookOf, withVersionJoin } from "@space/dodo-core/versions";
-import { BOOK_FILE_CHUNK_SIZE_BYTES, type BookAudio, type BookChapter, type BookFileChunk, type BookFormat, type DodoLibraryOp } from "@space/dodo-library-db-definition";
+import { BOOK_FILE_CHUNK_SIZE_BYTES, type BookAudio, type BookChapter, type BookFileChunk, type BookFormat, type BookKind, type ComicPageList, type DodoLibraryOp } from "@space/dodo-library-db-definition";
 import { openStorageUploadSession, uploadStorageObjectViaTunnel } from "@space/library-db-runtime/api";
 import { fetchLibrarySnapshot, publishLibrarySnapshot } from "@space/library-db-runtime/snapshotTransport";
+import type { FileSource } from "@space/library-import/audioFile";
 import { createChunkSlots, type PlaybackGate } from "@space/library-import/chunkSlots";
-import { makeCoverCopies, uploadCover } from "@space/library-import/covers";
+import { createConnectionHold } from "@space/library-import/connection";
+import { coverDecodable, makeCoverCopies, uploadCover } from "@space/library-import/covers";
 import { createImportCount, type ImportOutcome, type ImportProgress, type ImportResult } from "@space/library-import/importCount";
 import { createLibraryWriter } from "@space/library-import/libraryWriter";
-import { cutIntoPieces, uploadSealedFile, type LaterPiece, type SealedUploadTransport } from "@space/library-import/sealedFileUpload";
-import { contentPlacementId } from "@space/shared/contentId";
+import { uploadSealedFile, type LaterPiece, type SealedUploadTransport } from "@space/library-import/sealedFileUpload";
 import { COVER_LARGE_WIDTH, COVER_MAX_BYTES } from "@space/shared/coverPicture";
+import { storedFileNames } from "@space/shared/storedNames";
 import { fileSource, hashFile, type PickedAudiobook } from "./audiobooks";
 import { applyDodoOps, type DodoLibraryDb } from "./library";
 import { DODO_APP_ID, fetchDodoLibraryState, publishDodoEdits, type DodoSnapshotTransport } from "./publish";
@@ -32,8 +37,14 @@ export const dodoServerTransport: DodoImportTransport = {
   publishSnapshot: publishLibrarySnapshot,
 };
 
-/** What a PDF holds, with its first page as a JPEG `coverWidth` wide; rejects with a `LockedBookError` for one that asks for a password. */
-export type ReadPdf = (bytes: Uint8Array, coverWidth: number) => Promise<{ info: BookInfo; chapters: BookChapter[]; cover: Uint8Array | null }>;
+/**
+ * What a PDF or a CBR holds, with its cover as a JPEG at most `coverWidth` wide, as the reader's page for it finds them;
+ * rejects with a `LockedBookError` for one that asks for a password.
+ */
+export type DescribeInPage = (source: FileSource, page: "pdf" | "book", coverWidth: number) => Promise<Omit<DescribedBook, "readCover"> & { cover: Uint8Array | null }>;
+
+/** A picture as a JPEG at most `coverWidth` wide; null for one that cannot be drawn. */
+export type DrawCover = (picture: Uint8Array, coverWidth: number) => Promise<Uint8Array | null>;
 
 export type DodoImportOptions = {
   token: string;
@@ -41,8 +52,10 @@ export type DodoImportOptions = {
   libraryKeyBase64: string;
   clientType: string;
   transport?: DodoImportTransport;
-  /** The file is untrusted: the app reads it away from its own code (DODO-FMT-06). */
-  readPdf: ReadPdf;
+  /** The file is untrusted: the app reads it away from its own code (DODO-FMT-06, DODO-FMT-11). */
+  describeInPage: DescribeInPage;
+  /** For the kinds of picture this process does not decode, WebP and GIF; read away from the app's own code too. */
+  drawCover: DrawCover;
   /** The audiobooks among the picked files: `files` names each by its first one. A file without an entry is a book of its own. */
   audiobooks?: readonly PickedAudiobook[];
   /** The picked files' sizes (an audiobook's whole size), in their order, when the pick knows them. */
@@ -54,6 +67,8 @@ export type DodoImportOptions = {
   uploadGate?: PlaybackGate;
   /** Runs each publish in the app's own save queue. */
   saveTurn?: (save: () => Promise<void>) => Promise<void>;
+  /** The wait between two tries while the connection is lost; tests skip it. */
+  retryWait?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** A publish went out: `db` is the import's own and changes after this returns. */
   onPublished?: (published: { version: number; db: DodoLibraryDb }) => void | Promise<void>;
 };
@@ -63,11 +78,15 @@ export type DodoBookProbe = {
   size: number;
   fileHash: string;
   format: BookFormat;
+  /** Absent in a job kept by an app that knew only books. */
+  kind?: BookKind;
   info: BookInfo;
   /** What a recording adds; null for a book to read. */
   audio: BookAudio | null;
   /** Where the chapters of a book to read start; null for a recording. */
   chapters: BookChapter[] | null;
+  /** Where the pages of a comic are, for a file that says so nowhere in one place. */
+  pageList: ComicPageList | null;
   /** The library had this very file already. */
   existing: boolean;
 };
@@ -99,25 +118,54 @@ export type DodoImportSession = {
 const hasRow = (db: DodoLibraryDb, table: "books" | "book_files" | "series", id: string): boolean =>
   db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id) !== undefined;
 
-/** What the file is comes from its content, never from its name. */
-const readBook = async (bytes: Uint8Array, readPdf: ReadPdf): Promise<DescribedBook> => {
-  if (!isPdf(bytes)) return describeBook({ size: bytes.length, read: async (offset, length) => bytes.subarray(offset, offset + length) });
-  const { info, chapters, cover } = await readPdf(bytes, COVER_LARGE_WIDTH).catch((error: unknown) => {
-    if (error instanceof LockedBookError) throw error;
-    throw new Error(`unreadable PDF: ${error instanceof Error ? error.message : String(error)}`);
-  });
-  return { format: "pdf", info, chapters, readCover: async () => cover };
+const MAX_DESCRIPTION_BYTES = 1024 * 1024;
+/** What Calibre wrote beside a book it keeps, one folder for each; null without it, or when it cannot be read. */
+const descriptionBeside = async (file: string): Promise<BookInfo | null> => {
+  try {
+    const source = await fileSource(path.join(path.dirname(file), "metadata.opf"));
+    return source.size <= MAX_DESCRIPTION_BYTES ? readOpf(await source.read(0, source.size)) : null;
+  } catch {
+    return null;
+  }
 };
 
-const sha256Hex = (bytes: Uint8Array): string => crypto.createHash("sha256").update(bytes).digest("hex");
+/** The cover Calibre keeps in a book's folder. Without Calibre's description there, a picture could belong to any file. */
+const coverBeside = async (file: string): Promise<string | null> => {
+  const [description, cover] = ["metadata.opf", "cover.jpg"].map((name) => path.join(path.dirname(file), name));
+  const both = await Promise.all([fs.access(description!), fs.access(cover!)]).catch(() => null);
+  return both && cover!;
+};
+
+/** What the file is comes from its content, never from its name. */
+const readBook = async (file: string, describeInPage: DescribeInPage): Promise<DescribedBook> => {
+  const source = await fileSource(file);
+  const head = await source.read(0, PDF_HEAD_BYTES);
+  const inPage = async (page: "pdf" | "book", name: string): Promise<DescribedBook> => {
+    const { cover, ...book } = await describeInPage(source, page, COVER_LARGE_WIDTH).catch((error: unknown) => {
+      if (error instanceof LockedBookError) throw error;
+      throw new Error(`unreadable ${name}: ${error instanceof Error ? error.message : String(error)}`);
+    });
+    return { ...book, readCover: async () => cover };
+  };
+  const book = isRar(head) ? await inPage("book", "CBR") : isPdf(head) ? await inPage("pdf", "PDF") : await describeBook(source);
+  const beside = book.info.title && book.info.authors.length > 0 ? null : await descriptionBeside(file);
+  const info = beside ? withMissingFrom(book.info, beside) : book.info;
+  return { ...book, info: book.format === "cbz" || book.format === "cbr" ? withFileName(info, path.basename(file)) : info };
+};
 
 export const createDodoImportSession = (files: readonly string[], options: DodoImportOptions): DodoImportSession => {
-  const { token, userId, libraryKeyBase64, clientType, readPdf, transport = dodoServerTransport, log = () => {} } = options;
+  const { token, libraryKeyBase64, clientType, describeInPage, drawCover, transport = dodoServerTransport, log = () => {} } = options;
   const libraryKey = Buffer.from(libraryKeyBase64, "base64");
   if (libraryKey.length !== 32) throw new Error("the library key must be 32 bytes of base64");
   const slots = createChunkSlots(options.uploadGate, log);
   const count = createImportCount(files, options);
   const { result, report } = count;
+  const hold = createConnectionHold({
+    log: (message) => log(`[dodo-import] ${message}`),
+    onChange: (waiting) => report({ waiting }),
+    signal: options.signal,
+    wait: options.retryWait,
+  });
   const publishOptions = { transport, token, libraryKeyBase64, log };
   const audiobooks = new Map(options.audiobooks?.map((book) => [book.files[0], book]));
   const pickOf = (file: string): PickedAudiobook => audiobooks.get(file) ?? { files: [file], folder: null, picture: null, sources: [file] };
@@ -142,6 +190,8 @@ export const createDodoImportSession = (files: readonly string[], options: DodoI
     },
     othersBusy: (waiting) => [...jobs].some((jobId) => !waiting.has(jobId)),
     saveTurn: options.saveTurn,
+    whenConnected: hold.run,
+    signal: options.signal,
     onPublished: options.onPublished,
     onLastPublish: () => {
       lastPublish = true;
@@ -151,9 +201,10 @@ export const createDodoImportSession = (files: readonly string[], options: DodoI
   });
 
   /** The first of these pictures that can be shown, stored in its two sizes; null for a book without one. */
-  const storeCover = async (file: string, pictures: ReadonlyArray<() => Promise<Uint8Array | null>>): Promise<DodoStoredBook["cover"]> => {
+  const storeCover = async (file: string, pictures: ReadonlyArray<() => Promise<Uint8Array | null>>, signal: AbortSignal): Promise<DodoStoredBook["cover"]> => {
     for (const read of pictures) {
       const copies = await read()
+        .then((picture) => (picture && !coverDecodable(picture) ? drawCover(withinCaps(picture)!, COVER_LARGE_WIDTH) : picture))
         // The picture comes from an untrusted file: checked against the size caps and always encoded again.
         .then((picture) => picture && makeCoverCopies(picture, log, { reencode: true }))
         .catch((error: unknown) => {
@@ -161,7 +212,8 @@ export const createDodoImportSession = (files: readonly string[], options: DodoI
           return null;
         });
       if (!copies) continue;
-      const store = (picture: Uint8Array) => uploadCover({ token, libraryKeyBase64, bytes: picture, clientType, appId: DODO_APP_ID, upload: transport.upload });
+      const store = (picture: Uint8Array) =>
+        hold.run(() => uploadCover({ token, libraryKeyBase64, bytes: picture, clientType, appId: DODO_APP_ID, upload: transport.upload }), signal);
       return { objectKey: await store(copies.large), thumbObjectKey: copies.thumb ? await store(copies.thumb) : null };
     }
     return null;
@@ -169,7 +221,7 @@ export const createDodoImportSession = (files: readonly string[], options: DodoI
 
   const changedOnDisk = (file: string) => new Error(`${path.basename(file)} changed on disk during the import`);
 
-  /** `work` on each file of an audiobook in turn. An error names its file, when there are several. */
+  /** `work` on each file of a book in turn. An error names its file, when there are several. */
   const eachPart = async <T>(parts: readonly string[], work: (part: string, index: number) => Promise<T>): Promise<T[]> => {
     const done: T[] = [];
     for (const [index, part] of parts.entries()) {
@@ -195,33 +247,34 @@ export const createDodoImportSession = (files: readonly string[], options: DodoI
     const { format, info, ...audio } = joinAudioParts(parts, folder);
     const size = parts.reduce((total, { sizeBytes }) => total + sizeBytes, 0);
     count.sizeKnown(file, size);
-    return { size, fileHash: audiobookHash(await eachPart(picked, (part) => hashFile(part))), format, info, audio, chapters: null };
+    return { size, fileHash: audiobookHash(await eachPart(picked, (part) => hashFile(part))), format, kind: "book", info, audio, chapters: null, pageList: null };
   };
 
   /** Stores the pieces of the book picked as `file`. */
-  const storePieces = (file: string, probe: DodoBookProbe, pieces: ReadonlyArray<Uint8Array | LaterPiece>, signal: AbortSignal, onProgress: (fraction: number) => void) => {
-    const { fileId } = dodoBookIds(probe.fileHash);
-    log(`[dodo-import] uploading ${path.basename(file)} (${probe.size} bytes) as ${fileId}`);
+  const storePieces = (file: string, probe: DodoBookProbe, pieces: readonly LaterPiece[], signal: AbortSignal, onProgress: (fraction: number) => void) => {
+    log(`[dodo-import] uploading ${path.basename(file)} (${probe.size} bytes) as ${dodoBookIds(probe.fileHash).fileId}`);
+    const names = storedFileNames({ libraryKey, appId: DODO_APP_ID, fileHash: probe.fileHash });
     count.sendingStarted(file);
     return uploadSealedFile({
       token,
       appId: DODO_APP_ID,
-      placementId: contentPlacementId(DODO_APP_ID, userId, probe.fileHash),
+      placementId: names.placementId,
       libraryKey,
       pieces,
-      chunkKey: (idx) => dodoChunkKey(fileId, idx),
+      chunkKey: (idx) => names.piece("whole", idx),
       clientType,
       upload: transport.upload,
       openUploadSession: transport.openUploadSession,
       onChunk: (declaredBytes) => onProgress(count.sent(file, declaredBytes, probe.size)),
       signal,
       slots,
+      hold,
     });
   };
 
-  /** An audiobook is stored as its files end to end, each starting a piece of its own, and never held whole. */
-  const storeAudio = async (file: string, probe: DodoBookProbe, signal: AbortSignal, onProgress: (fraction: number) => void): Promise<DodoStoredBook> => {
-    const { files: picked, picture } = pickOf(file);
+  /** A book is never held whole. An audiobook is stored as its files end to end, each starting a piece of its own. */
+  const storeBook = async (file: string, probe: DodoBookProbe, signal: AbortSignal, onProgress: (fraction: number) => void): Promise<DodoStoredBook> => {
+    const { files: picked, picture: folderPicture } = pickOf(file);
     const before = await Promise.all(picked.map((part) => fs.stat(part)));
     if (audiobookHash(await eachPart(picked, (part) => hashFile(part, signal))) !== probe.fileHash) throw changedOnDisk(file);
     const pieces = await eachPart(picked, async (part) => {
@@ -238,19 +291,22 @@ export const createDodoImportSession = (files: readonly string[], options: DodoI
       const { size, mtimeMs } = await fs.stat(part);
       if (size !== before[index]!.size || mtimeMs !== before[index]!.mtimeMs) throw changedOnDisk(part);
     });
-    const covers = picked.map((part) => async () => readAudioCover(await fileSource(part), probe.format as AudioFormat));
+    const covers = probe.audio
+      ? picked.map((part) => async () => readAudioCover(await fileSource(part), probe.format as AudioFormat))
+      : [async () => (await readBook(file, describeInPage)).readCover()];
+    const picture = probe.audio ? folderPicture : await coverBeside(file);
     const beside = async (image: string) => {
       const { size } = await fs.stat(image);
       if (size > COVER_MAX_BYTES) throw new Error(`picture too large (${size} bytes)`);
       return fs.readFile(image);
     };
-    return { chunks, cover: await storeCover(file, picture ? [...covers, () => beside(picture)] : covers) };
+    return { chunks, cover: await storeCover(file, picture ? [...covers, () => beside(picture)] : covers, signal) };
   };
 
   return {
     files,
     async open() {
-      if (!writer.isOpen()) writer.open(await fetchDodoLibraryState(publishOptions));
+      if (!writer.isOpen()) writer.open(await hold.run(() => fetchDodoLibraryState(publishOptions)));
     },
     track: (jobId) => void jobs.add(jobId),
     jobEnded(jobId) {
@@ -267,11 +323,11 @@ export const createDodoImportSession = (files: readonly string[], options: DodoI
       const isThere = (fileHash: string) => hasRow(writer.db(), "book_files", dodoBookIds(fileHash).fileId);
       const recording = await probeAudio(file);
       if (recording) return { ...recording, existing: isThere(recording.fileHash) };
-      const bytes = await fs.readFile(file);
-      count.sizeKnown(file, bytes.length);
-      const fileHash = sha256Hex(bytes);
-      const { format, info, chapters } = await readBook(bytes, readPdf);
-      return { size: bytes.length, fileHash, format, info, audio: null, chapters, existing: isThere(fileHash) };
+      const { size } = await fs.stat(file);
+      count.sizeKnown(file, size);
+      const { format, kind, info, chapters, pageList } = await readBook(file, describeInPage);
+      const fileHash = await hashFile(file);
+      return { size, fileHash, format, kind, info, audio: null, chapters, pageList, existing: isThere(fileHash) };
     },
     async extract(file, probe) {
       await eachPart(pickOf(file).files, async (part, index) => {
@@ -280,12 +336,7 @@ export const createDodoImportSession = (files: readonly string[], options: DodoI
       });
     },
     async upload(file, probe, signal, onProgress) {
-      if (probe.existing) return null;
-      if (probe.audio) return storeAudio(file, probe, signal, onProgress);
-      const bytes = await fs.readFile(file);
-      if (sha256Hex(bytes) !== probe.fileHash) throw changedOnDisk(file);
-      const chunks = await storePieces(file, probe, cutIntoPieces(bytes, BOOK_FILE_CHUNK_SIZE_BYTES), signal, onProgress);
-      return { chunks, cover: await storeCover(file, [async () => (await readBook(bytes, readPdf)).readCover()]) };
+      return probe.existing ? null : storeBook(file, probe, signal, onProgress);
     },
     async commit(jobId, file, probe, stored) {
       const { fileId } = dodoBookIds(probe.fileHash);
@@ -296,8 +347,8 @@ export const createDodoImportSession = (files: readonly string[], options: DodoI
             if (hasRow(library, "book_files", fileId)) return [];
             const newBook = newBookOps({
               info: probe.info,
-              kind: "book",
-              file: { name: picked.length > 1 && folder ? folder : path.basename(file), format: probe.format, sizeBytes: probe.size, sha256: probe.fileHash, chapters: probe.chapters, chunks: stored.chunks },
+              kind: probe.kind ?? "book",
+              file: { name: picked.length > 1 && folder ? folder : path.basename(file), format: probe.format, sizeBytes: probe.size, sha256: probe.fileHash, chapters: probe.chapters, pageList: probe.pageList, chunks: stored.chunks },
               audio: probe.audio,
               cover: stored.cover,
               now: Date.now(),
