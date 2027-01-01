@@ -56,7 +56,11 @@ export type PhoneLibraryCopy = {
   run: (statements: ReadonlyArray<{ sql: string; params: readonly unknown[] }>) => Promise<void>;
   /** The open copy's file, whole. */
   readBytes: () => Promise<Uint8Array>;
-  /** Copies the open library aside; the returned function closes it, puts the copy back and opens that instead. */
+  /**
+   * Copies the open library aside before a save changes it; the returned function closes it, puts the copy back and
+   * opens that instead. Until the save is `published`, undone, or replaced by the server's library, `openKept` in a
+   * later start does the same: the app ended before the change reached the account.
+   */
   keepAside: () => Promise<() => Promise<void>>;
   /** Sign-out: the file and its marker go with the session. */
   remove: () => Promise<void>;
@@ -91,6 +95,8 @@ export const createPhoneLibraryCopy = ({
   const name = `${app}.library.sqlite`;
   /** The version of the copy on the phone, written on every open and publish: what it opens as offline. */
   const markerKey = `${app}.library.offlineCopy`;
+  /** While a save is under way: the version of the copy it set aside. Still there at a start, that save never ended. */
+  const unfinishedKey = `${app}.library.unfinishedSave`;
   const dbPath = () => phoneLibraryDb(files, name).path;
   /** Opens the file, brought to the schema this build reads: an older build published it, or left it on the phone. */
   const openFile = async (): Promise<PhoneLibraryDatabase> => {
@@ -158,9 +164,27 @@ export const createPhoneLibraryCopy = ({
     return session;
   };
 
+  /** The open copy is a version the server has: it opens as that one from now on, with no save to undo. */
   const recordCopy = async () => {
     if (db) await storage.setItem(markerKey, String(openedVersion));
+    await storage.removeItem(unfinishedKey);
   };
+  /** The last publish being recorded; the next save waits for it, or its own mark could be the one removed. */
+  let recording: Promise<void> = Promise.resolve();
+
+  const asidePath = () => `${dbPath()}.before-save`;
+  /** Opens the copy set aside at `version` in place of the open one. It stays aside, so one cut short starts over. */
+  const putBack = (version: number, openedWith: PhoneLibrarySession | null) =>
+    replaceDb(async () => {
+      await closeDb();
+      for (const leftover of [dbPath(), `${dbPath()}-wal`, `${dbPath()}-shm`]) await files.unlink(leftover).catch(() => undefined);
+      await files.copyFile(asidePath(), dbPath());
+      db = await openFile();
+      openedVersion = version;
+      session = openedWith;
+      await recordCopy();
+      log(`${app}.library.change_undone`, { version });
+    });
 
   const open = async (token: string, libraryKey: string) => {
     missing = false;
@@ -227,19 +251,26 @@ export const createPhoneLibraryCopy = ({
     openKept: async (token, libraryKey) => {
       const startedAt = removals;
       const marker = await storage.getItem(markerKey).catch(() => null);
-      const kept = await files.exists(dbPath());
+      // With a library already open, the save is this start's own and still under way.
+      const unfinished = db || replacing ? null : await storage.getItem(unfinishedKey).catch(() => null);
+      const undo = unfinished !== null && (await files.exists(asidePath()));
+      const kept = undo || (await files.exists(dbPath()));
       if (removals !== startedAt) return null;
       if (!kept) {
         log(`${app}.library.no_copy`, { marker });
         return null;
       }
-      await replaceDb(async () => {
-        await closeDb();
-        db = await openFile();
-        // A copy with no marker still opens, as version 0: the server's version replaces it as soon as it answers.
-        openedVersion = Number(marker) || 0;
-        session = { token, libraryKey };
-      });
+      if (undo) {
+        await putBack(Number(unfinished) || 0, { token, libraryKey });
+      } else {
+        await replaceDb(async () => {
+          await closeDb();
+          db = await openFile();
+          // A copy with no marker still opens, as version 0: the server's version replaces it as soon as it answers.
+          openedVersion = Number(marker) || 0;
+          session = { token, libraryKey };
+        });
+      }
       if (removals !== startedAt) return null;
       log(`${app}.library.opened_copy`, { version: openedVersion, marked: marker !== null });
       return { snapshotVersion: openedVersion };
@@ -253,7 +284,7 @@ export const createPhoneLibraryCopy = ({
     version: () => openedVersion,
     published: (version) => {
       openedVersion = version;
-      void recordCopy();
+      recording = recordCopy().catch((error: unknown) => log(`${app}.library.version_not_recorded`, { version, message: String(error) }));
     },
     session: () => session,
     openSession,
@@ -272,18 +303,14 @@ export const createPhoneLibraryCopy = ({
       return readFileInParts(files, dbPath());
     },
     keepAside: async () => {
-      const aside = `${dbPath()}.before-save`;
+      await recording;
+      const version = openedVersion;
       await (await openDb()).executeSql("PRAGMA wal_checkpoint(TRUNCATE)");
-      await files.unlink(aside).catch(() => undefined);
-      await files.copyFile(dbPath(), aside);
-      return () =>
-        replaceDb(async () => {
-          await closeDb();
-          for (const leftover of [dbPath(), `${dbPath()}-wal`, `${dbPath()}-shm`]) await files.unlink(leftover).catch(() => undefined);
-          await files.copyFile(aside, dbPath());
-          db = await openFile();
-          log(`${app}.library.change_undone`, { version: openedVersion });
-        });
+      await files.unlink(asidePath()).catch(() => undefined);
+      await files.copyFile(dbPath(), asidePath());
+      // Only a whole copy is one to go back to.
+      await storage.setItem(unfinishedKey, String(version));
+      return () => putBack(version, session);
     },
     remove: async () => {
       removals += 1;
@@ -295,7 +322,7 @@ export const createPhoneLibraryCopy = ({
       await closeDb();
       // The library also lies readable in what a cut download or a save leaves beside it.
       for (const left of ["", "-wal", "-shm", ".download", ".before-save"]) await files.unlink(`${dbPath()}${left}`).catch(() => undefined);
-      await storage.removeItem(markerKey).catch(() => undefined);
+      for (const key of [markerKey, unfinishedKey]) await storage.removeItem(key).catch(() => undefined);
     },
   };
 };

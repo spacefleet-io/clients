@@ -5,12 +5,13 @@
  * and storage.
  */
 import { isSubscriptionUnpaidError } from "@space/shared/subscriptionUnpaid";
-import type { BookChapter, BookAudio, BookFormat, ReadingLook, ReadingMarkRow } from "@space/dodo-library-db-definition";
+import type { BookChapter, BookAudio, BookFormat, ComicPageList, ReadingLook, ReadingMarkRow } from "@space/dodo-library-db-definition";
 import { matchChapters, msOfShare, shareOfMs } from "./chapterMatch";
 import type { ComicShelf, ComicView } from "./comicView";
 import { type BookFile, goOn, openFilePieces, type FilePieces, type Wanted } from "./filePieces";
 import { type BookDownloads, createKeptBooks, type BookKeeping, type KeptBooks, type KeptBooksOptions } from "./keptBooks";
 import { MARK_TEXT_LENGTH, type ReaderMark, type ReaderMarkChange } from "./marks";
+import { pageListOf } from "./pageList";
 import {
   createReadingPlaces,
   type EditReadingRecords,
@@ -102,6 +103,8 @@ export type ReadingLibrary = {
   files: (bookId: string) => BookFiles | null | Promise<BookFiles | null>;
   records: () => ReadingRecords | Promise<ReadingRecords>;
   editRecords: EditReadingRecords;
+  /** Adds the list of a comic's pages to its file, unless it left the library or has one. */
+  keepPageList: (fileId: string, pageList: ComicPageList) => Promise<void>;
 };
 
 export type BookReadingOptions = Pick<ReadingPlacesOptions, "storage" | "log" | "fail"> & {
@@ -140,6 +143,8 @@ export type BookReading = Pick<ReadingPlaces, "load" | "flush" | "writes" | "mov
   setLook: (look: ReadingLook) => void;
   /** They chose how to read this comic, and with it all of its series. */
   setView: (view: Partial<ComicView>) => void;
+  /** The page found where the pages of the open comic are, which the library did not say: every device then opens it at once (DODO-FMT-13). */
+  keepPageList: (pageList: unknown) => Promise<void>;
   /** Changes the marks of the open book, and answers with all of them. */
   changeMarks: (change: ReaderMarkChange) => ReaderMark[];
   /** A deleted profile's places, look and marks go with it (ACCT-PROF-02); a promoted one keeps its id, so nothing moves. */
@@ -170,7 +175,7 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
   let openBook: {
     profileId: string;
     bookId: string;
-    file: BookFile;
+    file: VersionFile;
     fraction: number;
     marks: ReadingMarkRow[];
     shelf: ComicShelf;
@@ -447,6 +452,19 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
     },
     setView: (view) => {
       if (openBook) places.setView({ profileId: openBook.profileId, ...openBook.shelf }, view);
+    },
+    keepPageList: async (value) => {
+      if (!openBook || openBook.file.pageList !== null) return;
+      const { fileId, sizeBytes } = openBook.file;
+      const pageList = pageListOf(value, sizeBytes);
+      if (!pageList) return log("[reading] the list of a comic's pages cannot be right: not kept");
+      try {
+        await library.keepPageList(fileId, pageList);
+        log(`[reading] the library keeps where the ${pageList.pages.length} pages of this comic are`);
+      } catch (error) {
+        // The next opening finds it again.
+        log(`[reading] the list of a comic's pages was not kept: ${error instanceof Error ? error.message : String(error)}`);
+      }
     },
     changeMarks,
     dropProfile: async (profileId) => {

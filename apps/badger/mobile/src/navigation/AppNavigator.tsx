@@ -388,9 +388,10 @@ export const AppNavigator = () => {
             {IS_TV ? null : <Stack.Screen name="DeleteAccount" component={DeleteAccountScreenLazy} />}
             {IS_TV ? null : <Stack.Screen name="Feedback" component={FeedbackScreen} />}
             {IS_TV ? null : <Stack.Screen name="TvRemote" component={TvRemoteScreen} />}
-            {/* iOS: hide the home indicator during full-screen playback (reappears on touch). */}
-            <Stack.Screen name="Player" component={PlayerScreenLazy} options={{ autoHideHomeIndicator: true }} />
-            <Stack.Screen name="Cast" component={CastScreenLazy} />
+            {/* iOS: hide the home indicator during full-screen playback (reappears on touch). From iOS 26 a swipe right
+                anywhere on a page goes back; over a film and on its cast touch pad only one from the edge does (UX-ORIENT-02). */}
+            <Stack.Screen name="Player" component={PlayerScreenLazy} options={{ autoHideHomeIndicator: true, fullScreenGestureEnabled: false }} />
+            <Stack.Screen name="Cast" component={CastScreenLazy} options={{ fullScreenGestureEnabled: false }} />
             <Stack.Screen name="ResetKey" component={ResetKeyScreenLazy} />
             {/* TV: no camera, the approver types the code and proves the account password (ACCT-PAIR-02). */}
             <Stack.Screen name="PairDevice" component={IS_TV ? TvApprovePairingScreen : PairDeviceScreen} />
