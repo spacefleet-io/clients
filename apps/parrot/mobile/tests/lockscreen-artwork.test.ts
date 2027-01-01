@@ -53,7 +53,7 @@ vi.mock("../src/lib/library", () => ({
   keptCoverUri: (key: string | null | undefined) => (key ? (state.kept[key] ?? null) : null),
 }));
 // Nothing is kept on the phone here (the keeping module drives native downloads), so every song streams.
-vi.mock("../src/lib/kept", () => ({ keptFileIdFor: () => null, keptLayout: (file: unknown) => file }));
+vi.mock("../src/lib/kept", () => ({ keptFileIdFor: () => null }));
 // The stream limit (ACCT-STREAM-01..04) has its own test (stream-slot.test.ts): every start gets its place here.
 vi.mock("../src/lib/streamSlot", () => ({ acquireStream: async () => "play", releaseStream: async () => undefined }));
 

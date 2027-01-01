@@ -78,10 +78,6 @@ export type LibraryMeta = {
      * Parrot library only: whether this account's imports store each song in parts (a header, the sound in pieces, its tags in their own object; PAR-FMT-01). Off (whole files) until every Parrot channel carries the build that reads that format.
      */
     splitOriginals?: boolean;
-    /**
-     * Parrot library only: whether this account's apps move the music stored under names made from the file's own hash to neutral names (PRIV-SRV-07). Read again during the move: turning it off stops it.
-     */
-    moveStoredNames?: boolean;
 };
 
 export type LibraryChunkRefsSource = {
@@ -7412,7 +7408,7 @@ export type CreateCheckoutSessionErrors = {
         excessBytes?: number;
     };
     /**
-     * A desktop app too old to pay: either from before the two consent boxes (WEB-LEGAL-18, `checkout_consent`) or from before Stripe support while Stripe takes new checkouts (ACCT-PAY-01, `checkout_stripe`).
+     * A desktop app from before the two consent boxes (WEB-LEGAL-18): it sends `returnApp` and neither `acceptTerms` nor `startNow`, so it must update before it can pay.
      */
     426: {
         error: 'app_update_required';
@@ -7426,7 +7422,7 @@ export type CreateCheckoutSessionErrors = {
          * The version floor for that app and platform; empty when none is set.
          */
         minVersion: string;
-        reason: 'checkout_consent' | 'checkout_stripe';
+        reason: 'checkout_consent';
     };
     /**
      * The payment provider is unavailable.
@@ -8164,7 +8160,7 @@ export type CountWebsitePageViewData = {
         /**
          * The page shown, without its language.
          */
-        page: 'home' | 'pricing' | 'badger' | 'parrot' | 'downloads' | 'downloads/kodi' | 'downloads/jellyfin' | 'start' | 'key-storage' | 'developers/api' | 'report' | 'support' | 'help' | 'help/first-films' | 'help/first-music' | 'help/sign-in-phone-tv' | 'help/media-library-key' | 'help/storage' | 'help/fix-problems' | 'help/get-films-and-music' | 'help/profiles' | 'help/video-quality' | 'help/subtitles' | 'help/playlists' | 'help/leave' | 'help/tv-shows' | 'help/offline' | 'help/find-and-tag' | 'help/your-devices' | 'help/privacy' | 'help/plans' | 'help/phone-to-tv' | 'help/many-files' | 'help/lyrics' | 'help/correct-details' | 'signup' | 'legal-notice' | 'privacy' | 'terms' | 'account-deletion' | 'security' | 'security-acknowledgments';
+        page: 'home' | 'pricing' | 'badger' | 'parrot' | 'downloads' | 'downloads/kodi' | 'downloads/jellyfin' | 'start' | 'key-storage' | 'developers/api' | 'report' | 'support' | 'help' | 'help/first-films' | 'help/first-music' | 'help/sign-in-phone-tv' | 'help/media-library-key' | 'help/storage' | 'help/fix-problems' | 'signup' | 'legal-notice' | 'privacy' | 'terms' | 'account-deletion' | 'security' | 'security-acknowledgments';
         /**
          * The host name of the site that linked to the page, never its path.
          */

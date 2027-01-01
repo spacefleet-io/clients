@@ -9,11 +9,6 @@
  *
  * The pass is safe to stop anywhere (sign-out, import, app killed): what it stored is remembered (`pending`) before its
  * first upload, and the next pass finishes it, uses it again, or removes it, after reading the library.
- *
- * PRIV-SRV-07, songs stored under recognisable names: while `moveNames` says yes, the same pass also stores each such
- * file (whole, split or light copy, with its tags) again under neutral names in a folder of its own: the same bytes cut
- * the same way, or cut on the way when the file is to be split. Each new piece is read back from the storage and
- * compared before the library names it, and the old pieces go as those of a converted file do.
  */
 import {
   createParrotOp,
@@ -25,7 +20,7 @@ import {
 import { apportionDeclaredBytes } from "@space/shared/storageCounting";
 import { UPLOAD_RECHECK_AFTER_MS } from "@space/shared/storageLeftovers";
 import { buildMediaObjectKey, parseMediaPlacementIdFromObjectKey } from "@space/shared/storagePlacement";
-import { convertedNames, isRecognisableStoredKey, RECOGNISABLE_PREFIX } from "@space/shared/storedNames";
+import { convertedNames } from "@space/shared/storedNames";
 import { openParrotAudioStream, type ParrotAudioStream } from "./audioStream";
 import type { ParrotChunkReads } from "./chunkReads";
 import { parrotAlbumPayload } from "./copyChanges";
@@ -36,9 +31,8 @@ import { parrotSplitPieces, splitParrotOriginal, type ParrotOriginalPicture } fr
 
 /**
  * What one device remembers of its conversions (on the device only; removed at sign-out):
- * - `pending`: a file whose new pieces were (maybe) stored, by file id: the attempt naming them, the objects the file
- *   had (its chunks, then its tags), every key stored for it, and when its new row was seen published (the old objects
- *   go some time after).
+ * - `pending`: a file whose new pieces were (maybe) stored, by file id: the attempt naming them, the chunks of the file
+ *   stored whole, every key stored for it, and when its new row was seen published (the old chunks go some time after).
  * - `skipped`: a file left whole for good, by file id, with why (it cannot be cut, or the cut file did not play the same).
  */
 export type ParrotOriginalConversionMemory = {
@@ -57,16 +51,11 @@ export type ParrotOriginalConversionPending = {
   albumId?: string | null;
   /** When the file's new row was first seen in the library (epoch ms); null while not published. */
   publishedAt?: number | null;
-  /** Set when the pieces go to a folder of their own (a move): cut on the way, or the same pieces as before. */
-  moved?: "cut" | "same";
-  /** The file's stored size, taken twice until its old objects are removed. */
-  bytes?: number;
 };
 
 export type ParrotOriginalConversionReport = {
-  /** Files to cut (stored whole, not light copies, not left whole before) or to move. */
+  /** Files stored whole, not light copies, not left whole before. */
   candidates: number;
-  /** Files cut, moved, or both. */
   converted: number;
   /** Left whole for good this pass (cannot be cut, too large for this device, the cut did not play the same). */
   skipped: number;
@@ -104,20 +93,6 @@ export type ParrotOriginalConversionArgs = {
   reads: ParrotChunkReads;
   /** Resolves when a song is not starting (PAR-PLAY-17): awaited before each download and upload. */
   whenFree: () => Promise<void>;
-  /** Whether files stored whole are cut (default yes). */
-  split?: boolean;
-  /**
-   * Whether files stored under recognisable names may be moved now. Asked again before each file, each transfer and
-   * each removal, so the move stops wherever it is once this says no. Not given: this device moves nothing.
-   */
-  moveNames?: () => Promise<boolean>;
-  /**
-   * Whether the library `query` reads is the account's latest published one. Nothing is moved nor removed unless it
-   * is. Not given: taken as it is.
-   */
-  current?: () => Promise<boolean>;
-  /** The account's free room, null when it has no limit: a move never stores more than fits. */
-  freeBytes?: () => Promise<number | null>;
   /**
    * Publishes the ops `rebase` plans on the library being published (first try, and again on each 409 replay): an
    * empty plan publishes nothing. Resolves once published (or nothing to publish), with `query` then reading the
@@ -153,9 +128,6 @@ export type ParrotOriginalConversionArgs = {
 /** The old chunks stay this long after the new row is published: a device that read the library before still plays them. */
 export const PARROT_ORIGINAL_OLD_KEYS_GRACE_MS = 30 * 60_000;
 const READS_TIMEOUT_MS = 5 * 60_000;
-const MOVE_SWITCH_MS = 60_000;
-/** Room a move leaves free beside the file it stores a second time. */
-export const PARROT_MOVE_SPARE_BYTES = 4 * 1024 * 1024;
 
 const BASE_FILE_COLUMNS = `id, track_id AS trackId, codec, container, mime, lossless, bitrate_kbps AS bitrateKbps,
   sample_rate AS sampleRate, size_bytes AS sizeBytes, light_copy AS lightCopy, created_at AS createdAt`;
@@ -195,12 +167,6 @@ const fileRow = async (
 };
 
 const chunksOf = (query: ParrotLibraryQuery, fileId: string) => query<TrackFileChunkRow>(FILE_CHUNKS_SQL, [fileId]);
-
-/** Every object the file is stored in: its chunks in order, then its tags. */
-const storedKeys = (file: Pick<TrackFileRow, "tagsObjectKey">, chunks: readonly TrackFileChunkRow[]) => [
-  ...chunks.map((chunk) => chunk.objectKey),
-  ...(file.tagsObjectKey ? [file.tagsObjectKey] : []),
-];
 
 const sameKeys = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((key, i) => key === b[i]);
@@ -311,28 +277,6 @@ const decodingOf = (track: ParrotAudioStream["track"]) => {
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** `items` in a random order. */
-const shuffled = <T>(items: readonly T[]): T[] => {
-  const out = [...items];
-  for (let i = out.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [out[i], out[j]] = [out[j]!, out[i]!];
-  }
-  return out;
-};
-
-/**
- * The account's move switch (`LibraryMeta.moveStoredNames`) as `moveNames` asks for it, before every transfer: the
- * server is asked at most once a minute. A read that fails is off.
- */
-export const parrotMoveSwitch = (read: () => Promise<boolean>, now: () => number) => {
-  let asked: { at: number; on: Promise<boolean> } | null = null;
-  return (): Promise<boolean> => {
-    if (!asked || now() - asked.at >= MOVE_SWITCH_MS) asked = { at: now(), on: read().catch(() => false) };
-    return asked.on;
-  };
-};
-
 const defaultSleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve) => {
     const timer = setTimeout(done, ms);
@@ -345,8 +289,8 @@ const defaultSleep = (ms: number, signal?: AbortSignal) =>
   });
 
 /**
- * The pass's ops planned again on `query`'s library: the new row of a file only while the library still holds it in
- * the objects the pass downloaded (`oldKeys`), and the album's cover only while the album has none.
+ * The pass's ops planned again on `query`'s library: the new row of a file only while the library still holds it
+ * stored whole on the chunks the pass downloaded (`oldKeys`), and the album's cover only while the album has none.
  */
 export const rebaseParrotOriginalConversionOps = async (
   query: ParrotLibraryQuery,
@@ -359,8 +303,14 @@ export const rebaseParrotOriginalConversionOps = async (
     if (op.type !== "track_file.upsert") continue;
     const oldKeys = oldKeysByFile[op.payload.file.id];
     const current = await fileRow(query, op.payload.file.id);
-    if (!oldKeys || !current) continue;
-    if (!sameKeys(storedKeys(current.file, await chunksOf(query, current.file.id)), oldKeys)) continue;
+    if (!oldKeys || !current?.whole || current.file.lightCopy) continue;
+    if (
+      !sameKeys(
+        (await chunksOf(query, current.file.id)).map((chunk) => chunk.objectKey),
+        oldKeys
+      )
+    )
+      continue;
     const { file } = op.payload;
     rebased.push({
       ...op,
@@ -396,7 +346,7 @@ export const rebaseParrotOriginalConversionOps = async (
   return rebased;
 };
 
-/** Runs one pass over the library's files to cut or to move; resolves with what it did. */
+/** Runs one pass over the library's files stored whole; resolves with what it did. */
 export const runParrotOriginalConversion = async (
   args: ParrotOriginalConversionArgs
 ): Promise<ParrotOriginalConversionReport> => {
@@ -423,15 +373,8 @@ export const runParrotOriginalConversion = async (
     });
   const stopped = () => !!args.signal?.aborted;
 
-  const movesOn = async () => !!args.moveNames && (await args.moveNames());
-  /** A move writes and deletes only from the account's latest library: an older one may name objects long replaced. */
-  const requireLatest = async () => {
-    if (args.current && !(await args.current())) throw new Error("the library here is not the account's latest");
-  };
-
-  /** Removes `keys` that the library does not name; resolves with how many. */
+  /** Removes `keys` that the library does not name; true once removed (or none to remove). */
   const remove = async (keys: readonly string[]) => {
-    if (keys.length > 0) await requireLatest();
     const gone = await unreferenced(args.query(), keys);
     if (gone.length > 0) await args.deleteObjects(gone);
     return gone.length;
@@ -442,21 +385,22 @@ export const runParrotOriginalConversion = async (
    * or after a publish that resolved); after a publish that failed, only a published new row is believed.
    * Resolves with whether the file's new row is in the library.
    */
-  const settle = async (fileId: string, known: boolean): Promise<"published" | "unchanged" | "gone"> => {
+  const settle = async (fileId: string, known: boolean): Promise<"published" | "whole" | "gone"> => {
     const entry = memory.pending[fileId];
     if (!entry) return "gone";
     const query = args.query();
     const current = await fileRow(query, fileId);
-    const keys = current ? storedKeys(current.file, await chunksOf(query, fileId)) : [];
+    const keys = current ? (await chunksOf(query, fileId)).map((chunk) => chunk.objectKey) : [];
     const newKeys = new Set(entry.newKeys);
-    if (keys.length > 0 && keys.every((key) => newKeys.has(key))) {
+    if (current && !current.whole && keys.length > 0 && keys.every((key) => newKeys.has(key))) {
       if (entry.publishedAt == null) {
         entry.publishedAt = args.now();
         await remember();
       }
       return "published";
     }
-    if (!known || (current && sameKeys(keys, entry.oldKeys))) return "unchanged";
+    if (!known) return "whole";
+    if (current?.whole && sameKeys(keys, entry.oldKeys)) return "whole";
     // Another device stored the file again, or it was deleted: what this device stored for it is not used.
     await remove([...entry.newKeys, ...(entry.coverKeys ?? [])]);
     delete memory.pending[fileId];
@@ -476,10 +420,6 @@ export const runParrotOriginalConversion = async (
     if (!(await args.reads.free(entry.oldKeys, args.readsTimeoutMs ?? READS_TIMEOUT_MS))) {
       deferred.add(fileId);
       log(`${fileId}: old chunks still being read, removed in a later pass`);
-      return false;
-    }
-    if (entry.moved && !(await movesOn())) {
-      deferred.add(fileId);
       return false;
     }
     const covers = entry.coverKeys ?? [];
@@ -506,55 +446,16 @@ export const runParrotOriginalConversion = async (
     await settle(fileId, true).catch((error) => log(`${fileId}: settling failed: ${errorText(error)}`));
   }
 
-  /** The files this pass has work on: those to cut, and while moves are on, those with an object to rename. */
-  const plan = async () => {
-    const query = args.query();
-    const split = await hasSplitColumns(query);
-    const whole = split ? `(${WHOLE})` : "1";
-    const old = `(EXISTS (SELECT 1 FROM track_file_chunks c WHERE c.track_file_id = f.id AND c.object_key LIKE '${RECOGNISABLE_PREFIX}%')${
-      split ? ` OR f.tags_object_key LIKE '${RECOGNISABLE_PREFIX}%'` : ""
-    })`;
-    const rows = await query<{ id: string; cut: number; old: number }>(
-      `SELECT f.id, light_copy = 0 AND ${whole} AS cut, ${old} AS old FROM track_files f ORDER BY f.created_at, f.id`
-    );
-    const moving = await movesOn();
-    const todo = rows.filter(
-      (row) =>
-        memory.pending[row.id]?.publishedAt == null &&
-        ((!!row.cut && args.split !== false && !memory.skipped[row.id]) || (!!row.old && moving))
-    );
-    log(
-      `start: ${rows.filter((row) => row.cut).length} file(s) stored whole, ${rows.filter((row) => row.old).length} under old names` +
-        `${moving ? "" : " (not moved)"}, ${todo.length} to do, ${Object.keys(memory.pending).length} remembered`
-    );
-    // Two devices moving at once seldom take the same file.
-    return moving ? shuffled(todo) : todo;
-  };
-  const todo = await plan();
+  const query = args.query();
+  const split = await hasSplitColumns(query);
+  const rows = await query<{ id: string; sizeBytes: number }>(
+    `SELECT id, size_bytes AS sizeBytes FROM track_files WHERE light_copy = 0${split ? ` AND ${WHOLE}` : ""} ORDER BY created_at, id`
+  );
+  const todo = rows.filter((row) => !memory.skipped[row.id] && memory.pending[row.id]?.publishedAt == null);
   report.candidates = todo.length;
-
-  /**
-   * Whether `bytes` more fit in the account now. Files published wait for their old objects to go before another is
-   * stored a second time when, together, they would take more than a quarter of what was free.
-   */
-  const hasRoom = async (bytes: number) => {
-    while (!stopped()) {
-      await finishDue();
-      const free = await args.freeBytes?.();
-      if (free == null) return true;
-      const waiting = Object.entries(memory.pending).filter(
-        ([fileId, entry]) => entry.publishedAt != null && !deferred.has(fileId)
-      );
-      const taken = waiting.reduce((sum, [, entry]) => sum + (entry.bytes ?? 0), 0);
-      if (bytes * 1.1 + PARROT_MOVE_SPARE_BYTES <= free && (taken === 0 || taken + bytes <= (free + taken) / 4)) return true;
-      if (waiting.length === 0) return false;
-      await sleep(
-        Math.max(0, Math.min(...waiting.map(([, entry]) => entry.publishedAt! + grace - args.now()))),
-        args.signal
-      );
-    }
-    return false;
-  };
+  log(
+    `start: ${rows.length} file(s) stored whole, ${todo.length} to convert, ${Object.keys(memory.pending).length} remembered`
+  );
 
   const skip = async (fileId: string, reason: string) => {
     const earlier = memory.pending[fileId];
@@ -569,288 +470,200 @@ export const runParrotOriginalConversion = async (
   const convert = async (fileId: string): Promise<void> => {
     const query = args.query();
     const current = await fileRow(query, fileId);
-    if (!current) return;
+    if (!current?.whole || current.file.lightCopy) return;
     const { file } = current;
-    const oldChunks = await chunksOf(query, fileId);
-    const oldKeys = storedKeys(file, oldChunks);
-    const moving = oldKeys.some(isRecognisableStoredKey) && (await movesOn());
-    let cutting = args.split !== false && current.whole && !file.lightCopy && !memory.skipped[fileId];
-    if (cutting && args.maxBytes != null && file.sizeBytes > args.maxBytes) {
+    if (args.maxBytes != null && file.sizeBytes > args.maxBytes) {
       log(`${fileId}: ${file.sizeBytes} bytes, larger than this device converts`);
-      cutting = false;
-    }
-    if (!cutting && !moving) return;
-    const placements = new Set(oldKeys.map(parseMediaPlacementIdFromObjectKey));
-    const [oldPlacementId] = placements;
-    const broken =
-      oldChunks.length === 0 || placements.size !== 1 || !oldPlacementId
-        ? "no placement"
-        : oldChunks.some(
-              (chunk, i) =>
-                chunk.plainOffset !== (i === 0 ? 0 : oldChunks[i - 1]!.plainOffset + oldChunks[i - 1]!.plainSize)
-            )
-          ? "chunks do not follow each other"
-          : null;
-    if (broken || !oldPlacementId) {
-      if (cutting) return skip(fileId, broken ?? "no placement");
-      log(`${fileId}: not moved: ${broken}`);
       return;
     }
-    if (moving) {
-      await requireLatest();
-      if (!(await hasRoom(file.sizeBytes))) {
-        // What a stopped attempt stored takes room too: given back, the file may fit.
-        const earlier = memory.pending[fileId];
-        if (earlier) {
-          await remove([...earlier.newKeys, ...(earlier.coverKeys ?? [])]);
-          delete memory.pending[fileId];
-          await remember();
-        }
-        if (!earlier || !(await hasRoom(file.sizeBytes))) {
-          log(`${fileId}: not moved yet: no room for a second copy of its ${file.sizeBytes} bytes`);
-          return;
-        }
-      }
+    const oldChunks = await chunksOf(query, fileId);
+    const oldKeys = oldChunks.map((chunk) => chunk.objectKey);
+    const placements = new Set(oldKeys.map(parseMediaPlacementIdFromObjectKey));
+    const [placementId] = placements;
+    if (oldChunks.length === 0 || placements.size !== 1 || !placementId) return skip(fileId, "no placement");
+    if (
+      oldChunks.some(
+        (chunk, i) => chunk.plainOffset !== (i === 0 ? 0 : oldChunks[i - 1]!.plainOffset + oldChunks[i - 1]!.plainSize)
+      )
+    ) {
+      return skip(fileId, "chunks do not follow each other");
     }
 
-    /** Before each transfer: playback first, and a move only while it is on. */
-    const mayTransfer = async () => {
-      await args.whenFree();
-      args.signal?.throwIfAborted();
-      if (moving && !(await movesOn())) throw new Error("moves were switched off");
-    };
-    const readObject = async (objectKey: string) => {
-      await mayTransfer();
-      return args.open(await args.download(objectKey));
-    };
-    const readChunk = async (chunk: TrackFileChunkRow) => {
-      const plain = await readObject(chunk.objectKey);
-      if (plain.length !== chunk.plainSize)
-        throw new Error(`chunk ${chunk.idx} holds ${plain.length} bytes, not ${chunk.plainSize}`);
-      return plain;
-    };
-
-    /** Stores the file's objects again as `form` says, publishes its row naming them, and settles it. */
-    const storeAgain = async (form: {
-      kind: "cut" | "same";
-      /** Its pieces in order; each is read when its turn to be stored comes. */
-      pieces: ReadonlyArray<{ size: number; read: () => Uint8Array | Promise<Uint8Array> }>;
-      tags: Uint8Array | null;
-      /** What the account counts for the file (STOR-USE-02). */
-      countedBytes: number;
-      columns: Pick<TrackFileRow, "sizeBytes" | "headerBytes" | "sourceSizeBytes">;
-      cover: { album: AlbumRow; picture: ParrotOriginalPicture; store: NonNullable<typeof args.storeCover> } | null;
-      done: string;
-    }): Promise<void> => {
-      const { pieces, tags } = form;
-      const moved = moving ? form.kind : undefined;
-      const placementOf = (names: ReturnType<typeof convertedNames>) => (moving ? names.placementId : oldPlacementId);
-      const shares = apportionDeclaredBytes(form.countedBytes, [
-        ...pieces.map((piece) => piece.size),
-        ...(tags ? [tags.length] : []),
-      ]);
-      // Resumed after a stop: the same attempt names the same keys, so storing again replaces what was stored.
-      const earlier = memory.pending[fileId];
-      const earlierNames = earlier && convertedNames(earlier.attempt);
-      // One that named its pieces another way (an earlier version) or cut them another way starts afresh, and what it
-      // stored is removed.
-      const resumed =
-        earlier &&
-        earlierNames &&
-        earlier.moved === moved &&
-        sameKeys(earlier.oldKeys, oldKeys) &&
-        earlier.newKeys.includes(buildMediaObjectKey(placementOf(earlierNames), earlierNames.piece(0)));
-      const attempt = resumed ? earlier.attempt : args.newId();
-      const names = convertedNames(attempt);
-      const placementId = placementOf(names);
-      const rawKeys = [...pieces.map((_, idx) => names.piece(idx)), ...(tags ? [names.tags] : [])];
-      const entry: ParrotOriginalConversionPending = {
-        attempt,
-        oldKeys,
-        newKeys: [
-          ...new Set([
-            ...(resumed ? earlier.newKeys : []),
-            ...rawKeys.map((raw) => buildMediaObjectKey(placementId, raw)),
-          ]),
-        ],
-        coverKeys: resumed ? earlier.coverKeys : undefined,
-        coverStoredAt: resumed ? earlier.coverStoredAt : undefined,
-        albumId: null,
-        publishedAt: null,
-        ...(moved ? { moved, bytes: file.sizeBytes } : {}),
-      };
-      if (earlier && !resumed) await remove([...earlier.newKeys, ...(earlier.coverKeys ?? [])]);
-      memory.pending[fileId] = entry;
-      await remember();
-
-      const startedAt = args.now();
-      const store = async (idx: number) => {
-        const plain = idx < pieces.length ? await pieces[idx]!.read() : tags!;
-        await mayTransfer();
-        const sealed = await args.seal(plain);
-        // The library key's own seal, opened again: a piece no app could read is never stored.
-        if (!sameValue(await args.open(sealed), plain)) throw new Error(`piece ${idx} does not open to what was sealed`);
-        const key = await args.upload(rawKeys[idx]!, sealed, { placementId, declaredBytes: shares[idx]! });
-        if (!entry.newKeys.includes(key)) {
-          entry.newKeys.push(key);
-          await remember();
-        }
-        // The old object of a moved file is deleted on the strength of this read.
-        if (moving && !sameValue(await readObject(key), plain)) throw new Error(`piece ${idx} does not read back as it was`);
-        return key;
-      };
-      const inOrder = rawKeys.map((_, idx) => idx);
-      const keys: string[] = [];
-      for (const idx of moving ? shuffled(inOrder) : inOrder) keys[idx] = await store(idx);
-      let offset = 0;
-      const chunks: TrackFileChunkRow[] = pieces.map((piece, idx) => {
-        const chunk = { idx, objectKey: keys[idx]!, plainOffset: offset, plainSize: piece.size };
-        offset += piece.size;
-        return chunk;
-      });
-
-      const meta = () => ({
-        id: args.newId(),
-        createdAt: new Date(args.now()).toISOString(),
-      });
-      const ops: ParrotLibraryOp[] = [
-        createParrotOp(
-          "track_file.upsert",
-          {
-            file: { ...file, ...form.columns, tagsObjectKey: tags ? keys[pieces.length]! : null },
-            chunks,
-          },
-          meta()
-        ),
-      ];
-      if (form.cover) {
-        const { album, picture } = form.cover;
-        // Copies stored long ago may have been cleaned as leftovers by another device (STOR-PLACE-06): stored again.
-        if (entry.coverKeys && args.now() - (entry.coverStoredAt ?? 0) >= UPLOAD_RECHECK_AFTER_MS) {
-          await remove(entry.coverKeys);
-          entry.coverKeys = undefined;
-          await remember();
-        }
-        // Resumed: the copies stored by the same attempt are used again, not stored a second time.
-        const [coverObjectKey, coverThumbObjectKey] = entry.coverKeys ?? [];
-        let cover: ParrotOriginalCover | null = coverObjectKey
-          ? { coverObjectKey, coverThumbObjectKey: coverThumbObjectKey ?? null }
-          : null;
-        if (!cover) {
-          await mayTransfer();
-          // A failed store fails the file (a later pass tries again with the same pieces) rather than publish it
-          // without its album's only cover; null is a picture no copies can be made of, which no app could show either.
-          cover = await form.cover.store(picture).catch((error) => {
-            throw new Error(`its picture, its album's only cover, was not stored: ${errorText(error)}`);
-          });
-          entry.coverStoredAt = args.now();
-        }
-        if (cover) {
-          entry.coverKeys = [cover.coverObjectKey, ...(cover.coverThumbObjectKey ? [cover.coverThumbObjectKey] : [])];
-          entry.albumId = album.id;
-          await remember();
-          ops.push(createParrotOp("album.upsert", { ...parrotAlbumPayload(album), ...cover }, meta()));
-        }
-      }
-
-      args.signal?.throwIfAborted();
-      if (moving && !(await movesOn())) throw new Error("moves were switched off");
-      let published = true;
-      await args
-        .publish(async (library) => {
-          // Asked at each replay: a device asleep since it stored the pieces may find them cleaned as leftovers.
-          if (moving && args.now() - startedAt > UPLOAD_RECHECK_AFTER_MS)
-            throw new Error("its new pieces were stored too long ago");
-          return rebaseParrotOriginalConversionOps(library, ops, { [fileId]: oldKeys });
-        })
-        .catch((error) => {
-          published = false;
-          log(`${fileId}: publishing failed: ${errorText(error)}`);
-        });
-      const outcome = await settle(fileId, published);
-      if (outcome === "published") {
-        report.converted += 1;
-        log(`${fileId}: ${form.done}${entry.albumId ? ", its picture offered as the album's cover" : ""}${moved ? ", under new names" : ""}`);
-      } else if (outcome === "unchanged" && published) {
-        // Published, but the plan was empty: the library changed between the reads. The next pass tries again.
-        await remove([...entry.newKeys, ...(entry.coverKeys ?? [])]);
-        delete memory.pending[fileId];
-        await remember();
-        report.failed += 1;
-      } else if (!published) report.failed += 1;
-    };
-
-    /** Cuts the file stored whole and stores it cut; false when it stays whole, remembered with why. */
-    const cutAndStore = async (parts: readonly Uint8Array[]): Promise<boolean> => {
-      const whole = async (reason: string) => {
-        await skip(fileId, reason);
-        return false;
-      };
-      const original = parts.length === 1 ? parts[0]! : concatParts(parts);
-      if (original.length !== file.sizeBytes)
-        return whole(`stored ${original.length} bytes, the row says ${file.sizeBytes}`);
-      const cut = splitParrotOriginal(original, file.container);
-      if (cut.kind === "unsupported") return whole(cut.reason);
-      const differs = await parrotSplitPlaysTheSame(
-        [original],
-        [cut.header, cut.payload],
-        file.container,
-        file.codec
-      ).catch((error) => `the cut file cannot be read: ${errorText(error)}`);
-      if (differs) return whole(differs);
-      // The split file leaves its pictures out: one that would be its album's only cover goes in the cover copies, so a
-      // device that cannot store them leaves the file whole for one that can.
-      const [album] = await args.query()<AlbumRow>(ALBUM_SQL, [file.trackId]);
-      const { picture } = cut;
-      const coverWanted =
-        !!album &&
-        !album.coverObjectKey &&
-        !!picture &&
-        picture.bytes.length <= COVER_MAX_BYTES &&
-        !!pictureMime(picture.bytes);
-      if (coverWanted && !args.storeCover)
-        return whole("its picture would be its album's only cover, and this device does not store covers");
-
-      const pieces = parrotSplitPieces(cut.header, cut.payload);
-      const tags = cut.tags.groups.length > 0 ? new TextEncoder().encode(JSON.stringify(cut.tags)) : null;
-      await storeAgain({
-        kind: "cut",
-        pieces: pieces.map((piece) => ({ size: piece.length, read: () => piece })),
-        tags,
-        countedBytes: original.length,
-        columns: {
-          sizeBytes: cut.header.length + cut.payload.length,
-          headerBytes: cut.header.length,
-          sourceSizeBytes: original.length,
-        },
-        cover: coverWanted && args.storeCover ? { album, picture, store: args.storeCover } : null,
-        done:
-          `stored split: header ${cut.header.length} bytes, sound ${cut.payload.length} bytes in ${pieces.length - (cut.header.length > 0 ? 1 : 0)} piece(s), ` +
-          `tags ${tags?.length ?? 0} bytes, ${cut.picturesDropped} picture(s) left out, from ${original.length} bytes`,
-      });
-      return true;
-    };
-
     const release = args.reads.hold(oldKeys);
+    const parts: Uint8Array[] = [];
     try {
-      const parts: Uint8Array[] = [];
-      if (cutting) {
-        for (const chunk of oldChunks) parts.push(await readChunk(chunk));
-        if (await cutAndStore(parts)) return;
+      for (const chunk of oldChunks) {
+        await args.whenFree();
+        if (stopped()) return;
+        const plain = await args.open(await args.download(chunk.objectKey));
+        if (plain.length !== chunk.plainSize)
+          throw new Error(`chunk ${chunk.idx} holds ${plain.length} bytes, not ${chunk.plainSize}`);
+        parts.push(plain);
       }
-      if (!moving) return;
-      await storeAgain({
-        kind: "same",
-        pieces: oldChunks.map((chunk, idx) => ({ size: chunk.plainSize, read: () => parts[idx] ?? readChunk(chunk) })),
-        tags: file.tagsObjectKey ? await readObject(file.tagsObjectKey) : null,
-        countedBytes: file.sourceSizeBytes ?? file.sizeBytes,
-        columns: { sizeBytes: file.sizeBytes, headerBytes: file.headerBytes, sourceSizeBytes: file.sourceSizeBytes },
-        cover: null,
-        done: `the same ${oldChunks.length} piece(s) stored again`,
-      });
     } finally {
       release();
     }
+    const original = parts.length === 1 ? parts[0]! : concatParts(parts);
+    if (original.length !== file.sizeBytes)
+      return skip(fileId, `stored ${original.length} bytes, the row says ${file.sizeBytes}`);
+
+    const cut = splitParrotOriginal(original, file.container);
+    if (cut.kind === "unsupported") return skip(fileId, cut.reason);
+    const differs = await parrotSplitPlaysTheSame(
+      [original],
+      [cut.header, cut.payload],
+      file.container,
+      file.codec
+    ).catch((error) => `the cut file cannot be read: ${errorText(error)}`);
+    if (differs) return skip(fileId, differs);
+    // The split file leaves its pictures out: one that would be its album's only cover goes in the cover copies, so a
+    // device that cannot store them leaves the file whole for one that can.
+    const [album] = await args.query()<AlbumRow>(ALBUM_SQL, [file.trackId]);
+    const picture = cut.picture;
+    const coverWanted =
+      !!album &&
+      !album.coverObjectKey &&
+      !!picture &&
+      picture.bytes.length <= COVER_MAX_BYTES &&
+      !!pictureMime(picture.bytes);
+    if (coverWanted && !args.storeCover)
+      return skip(fileId, "its picture would be its album's only cover, and this device does not store covers");
+
+    const pieces = parrotSplitPieces(cut.header, cut.payload);
+    const tags = cut.tags.groups.length > 0 ? new TextEncoder().encode(JSON.stringify(cut.tags)) : null;
+    const shares = apportionDeclaredBytes(original.length, [
+      ...pieces.map((piece) => piece.length),
+      ...(tags ? [tags.length] : []),
+    ]);
+    // Resumed after a stop: the same attempt names the same keys, so storing again replaces what was stored.
+    const earlier = memory.pending[fileId];
+    // One that named its pieces another way (an earlier version) starts afresh, and what it stored is removed.
+    const resumed =
+      earlier &&
+      sameKeys(earlier.oldKeys, oldKeys) &&
+      earlier.newKeys.includes(buildMediaObjectKey(placementId, convertedNames(earlier.attempt).piece(0)));
+    const attempt = resumed ? earlier.attempt : args.newId();
+    const names = convertedNames(attempt);
+    const rawKeys = [...pieces.map((_, idx) => names.piece(idx)), ...(tags ? [names.tags] : [])];
+    const entry: ParrotOriginalConversionPending = {
+      attempt,
+      oldKeys,
+      newKeys: [
+        ...new Set([
+          ...(earlier?.attempt === attempt ? earlier.newKeys : []),
+          ...rawKeys.map((raw) => buildMediaObjectKey(placementId, raw)),
+        ]),
+      ],
+      coverKeys: earlier?.attempt === attempt ? earlier.coverKeys : undefined,
+      coverStoredAt: earlier?.attempt === attempt ? earlier.coverStoredAt : undefined,
+      albumId: null,
+      publishedAt: null,
+    };
+    if (earlier && earlier.attempt !== attempt) await remove([...earlier.newKeys, ...(earlier.coverKeys ?? [])]);
+    memory.pending[fileId] = entry;
+    await remember();
+
+    const store = async (idx: number, plain: Uint8Array) => {
+      await args.whenFree();
+      args.signal?.throwIfAborted();
+      const sealed = await args.seal(plain);
+      // The library key's own seal, opened again: a piece no app could read is never stored.
+      if (!sameValue(await args.open(sealed), plain)) throw new Error(`piece ${idx} does not open to what was sealed`);
+      const key = await args.upload(rawKeys[idx]!, sealed, {
+        placementId,
+        declaredBytes: shares[idx]!,
+      });
+      if (!entry.newKeys.includes(key)) {
+        entry.newKeys.push(key);
+        await remember();
+      }
+      return key;
+    };
+    const chunks: TrackFileChunkRow[] = [];
+    let offset = 0;
+    for (const [idx, piece] of pieces.entries()) {
+      chunks.push({
+        idx,
+        objectKey: await store(idx, piece),
+        plainOffset: offset,
+        plainSize: piece.length,
+      });
+      offset += piece.length;
+    }
+    const tagsObjectKey = tags ? await store(pieces.length, tags) : null;
+
+    const meta = () => ({
+      id: args.newId(),
+      createdAt: new Date(args.now()).toISOString(),
+    });
+    const ops: ParrotLibraryOp[] = [
+      createParrotOp(
+        "track_file.upsert",
+        {
+          file: {
+            ...file,
+            sizeBytes: cut.header.length + cut.payload.length,
+            headerBytes: cut.header.length,
+            sourceSizeBytes: original.length,
+            tagsObjectKey,
+          },
+          chunks,
+        },
+        meta()
+      ),
+    ];
+    if (coverWanted && args.storeCover && album && picture) {
+      // Copies stored long ago may have been cleaned as leftovers by another device (STOR-PLACE-06): stored again.
+      if (entry.coverKeys && args.now() - (entry.coverStoredAt ?? 0) >= UPLOAD_RECHECK_AFTER_MS) {
+        await remove(entry.coverKeys);
+        entry.coverKeys = undefined;
+        await remember();
+      }
+      // Resumed: the copies stored by the same attempt are used again, not stored a second time.
+      const [coverObjectKey, coverThumbObjectKey] = entry.coverKeys ?? [];
+      let cover: ParrotOriginalCover | null = coverObjectKey
+        ? { coverObjectKey, coverThumbObjectKey: coverThumbObjectKey ?? null }
+        : null;
+      if (!cover) {
+        await args.whenFree();
+        args.signal?.throwIfAborted();
+        // A failed store fails the file (a later pass tries again with the same pieces) rather than publish it without
+        // its album's only cover; null is a picture no copies can be made of, which no app could show either.
+        cover = await args.storeCover(picture).catch((error) => {
+          throw new Error(`its picture, its album's only cover, was not stored: ${errorText(error)}`);
+        });
+        entry.coverStoredAt = args.now();
+      }
+      if (cover) {
+        entry.coverKeys = [cover.coverObjectKey, ...(cover.coverThumbObjectKey ? [cover.coverThumbObjectKey] : [])];
+        entry.albumId = album.id;
+        await remember();
+        ops.push(createParrotOp("album.upsert", { ...parrotAlbumPayload(album), ...cover }, meta()));
+      }
+    }
+
+    args.signal?.throwIfAborted();
+    let published = true;
+    await args
+      .publish((library) => rebaseParrotOriginalConversionOps(library, ops, { [fileId]: oldKeys }))
+      .catch((error) => {
+        published = false;
+        log(`${fileId}: publishing failed: ${errorText(error)}`);
+      });
+    const outcome = await settle(fileId, published);
+    if (outcome === "published") {
+      report.converted += 1;
+      log(
+        `${fileId}: stored split: header ${cut.header.length} bytes, sound ${cut.payload.length} bytes in ${pieces.length - (cut.header.length > 0 ? 1 : 0)} piece(s), ` +
+          `tags ${tags?.length ?? 0} bytes, ${cut.picturesDropped} picture(s) left out${entry.albumId ? " (one offered as the album's cover)" : ""}, from ${original.length} bytes`
+      );
+    } else if (outcome === "whole" && published) {
+      // Published, but the plan was empty: the library changed between the reads. The next pass tries again.
+      await remove([...entry.newKeys, ...(entry.coverKeys ?? [])]);
+      delete memory.pending[fileId];
+      await remember();
+      report.failed += 1;
+    } else if (!published) report.failed += 1;
   };
 
   for (const { id } of todo) {

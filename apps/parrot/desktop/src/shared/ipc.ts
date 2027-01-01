@@ -53,7 +53,7 @@ export type ParrotKeyChangeBridge = {
   deleteUnreadableFiles(files: UnreadableFile[]): Promise<boolean>;
   onState(listener: (state: KeyChangeState) => void): () => void;
 };
-export type { ParrotImportScan, ParrotScanEntry } from "@space/parrot-ingest";
+export type { ParrotImportEdit, ParrotImportScan, ParrotScanEntry } from "@space/parrot-ingest";
 /** Settings › Manage offline content (OFFL-MANAGE-01): each kept item's song files, and the bytes each kept file takes here. */
 export type ParrotKeptSizes = { entries: Array<{ kind: KeptKind; id: string; fileIds: string[] }>; bytes: Record<string, number> };
 import type { MusicGenres } from "@space/shared/api";

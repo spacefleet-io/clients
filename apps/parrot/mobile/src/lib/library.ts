@@ -9,19 +9,16 @@ import RNFS from "react-native-fs";
 import SQLite from "react-native-sqlite-storage";
 import crypto from "react-native-quick-crypto";
 import {
-  accountFreeBytes,
   downloadStorageObjectViaTunnel,
-  getAccountStorage,
   getLibraryMeta,
   listStorageObjectsByApp,
 } from "@space/shared/api";
+import { nativeDeflateCodec } from "@space/mobile-upload/deflate";
 import { openSealedPieceStore, storeSealedPicture, storeSealedPiece } from "@space/mobile-upload/storage";
 import { parrotLibraryMigrationStatements } from "@space/parrot-library-db-definition/migrations";
 import { PARROT_OP_STREAM_VERSION, parseParrotTracklist, type ParrotLibraryOp, type ParrotListedTrack, type ParrotPhotoCredit } from "@space/parrot-library-db-definition/ops";
 import { createPhoneOpsSaver, type PhoneLibraryState } from "./saveEdits";
 import { phoneCoverCopies } from "./coverCopies";
-import { isAppleTv } from "./appleTv";
-import { libraryCodec } from "./libraryCodec";
 import { createPhoneFirstLibrary, phoneKeyCheckedPublishDeps, type PhoneLibraryPublisher } from "@space/mobile-shell/phone-app/library-claim";
 import * as sdk from "@space/sdk";
 import { API_BASE_URL } from "../config";
@@ -124,7 +121,6 @@ import {
   parrotProfileLibraryMoves,
   parrotScopedId,
   parrotScopesOfIds,
-  parrotMoveSwitch,
   runParrotOriginalConversion,
   type ParrotOriginalConversionMemory,
   type ParrotOriginalConversionReport,
@@ -179,7 +175,7 @@ const copy = createPhoneLibraryCopy({
   upgradeStatements: parrotLibraryUpgradeStatements,
   sqlite: SQLite,
   files: RNFS,
-  codec: libraryCodec,
+  codec: nativeDeflateCodec,
   storage: AsyncStorage,
   onClosed: () => {
     coverKeys = null;
@@ -365,7 +361,7 @@ onActiveScopeChanged(libraryChanged);
 const publisher: PhoneLibraryPublisher = {
   app: "parrot",
   opStreamVersion: PARROT_OP_STREAM_VERSION,
-  codec: libraryCodec,
+  codec: nativeDeflateCodec,
   // Each part waits while a song waits for its first sound (PAR-PLAY-17), so a save in progress yields too.
   beforeChunk: () => phoneSongStartHold.whenFree("library_chunk"),
   log,
@@ -1023,14 +1019,9 @@ const sleepUnless = (ms: number, signal?: AbortSignal) =>
  * (planned again on a library another device published). What it has stored and not yet settled is remembered on the
  * phone (removed at sign-out), so a pass cut short (app killed, sign-out) carries on at the next one. `converted` gets
  * the files whose new row was just published (a kept copy of them is fetched again).
- *
- * PRIV-SRV-07: while the account's `LibraryMeta.moveStoredNames` is on, the same pass moves the songs stored under
- * recognisable names, only while `onWifi` (Wi-Fi or a cable). `split`: the library is in the split format.
  */
 export const autoConvertOriginals = async (args: {
   signal: AbortSignal;
-  split: boolean;
-  onWifi: () => Promise<boolean>;
   converted?: (fileIds: string[]) => void;
 }): Promise<ParrotOriginalConversionReport> => {
   const remembered = await readConversionMemory();
@@ -1040,20 +1031,8 @@ export const autoConvertOriginals = async (args: {
       .filter(([, entry]) => entry.publishedAt != null)
       .map(([fileId]) => fileId)
   );
-  const { token, libraryKey } = copy.openSession();
-  const moveSwitch = parrotMoveSwitch(async () => (await getLibraryMeta(token, "parrot")).moveStoredNames === true, Date.now);
   return runParrotOriginalConversion({
     query: () => libraryQuery,
-    split: args.split,
-    // The library key replaced meanwhile: pieces sealed with the old one must not be stored any more.
-    moveNames: async () => copy.session()?.libraryKey === libraryKey && (await args.onWifi()) && (await moveSwitch()),
-    // In the save queue, so no save of this phone lands in between.
-    current: () =>
-      saver.serial(async () => {
-        const meta = await getLibraryMeta(token, "parrot");
-        return copy.isOpen() && copy.session()?.token === token && copy.version() === (meta.snapshotVersion ?? meta.version ?? 0);
-      }),
-    freeBytes: async () => accountFreeBytes(await getAccountStorage(token)),
     download: (objectKey) =>
       downloadStorageObjectViaTunnel(copy.openSession().token, objectKey, { clientType: "mobile", clientVersion: CLIENT_VERSION, purpose: "export" }),
     open: (sealed) => openSfv1(copy.openSession().libraryKey, sealed),
@@ -1066,17 +1045,14 @@ export const autoConvertOriginals = async (args: {
     reads: phoneChunkReads,
     whenFree: () => phoneSongStartHold.whenFree("convert_originals"),
     publish: (rebase) => publishSongOps({ what: "converting a song stored whole", signal: args.signal, rebase }),
-    // The Apple TV links no image resizer: a song whose cover must be saved stays whole for another device.
-    storeCover: isAppleTv()
-      ? undefined
-      : async (picture) => {
-          const copies = await phoneCoverCopies(picture.bytes);
-          if (!copies) return null;
-          return {
-            coverObjectKey: await storeSealedCopy(copies.large),
-            coverThumbObjectKey: copies.thumb ? await storeSealedCopy(copies.thumb) : null,
-          };
-        },
+    storeCover: async (picture) => {
+      const copies = await phoneCoverCopies(picture.bytes);
+      if (!copies) return null;
+      return {
+        coverObjectKey: await storeSealedCopy(copies.large),
+        coverThumbObjectKey: copies.thumb ? await storeSealedCopy(copies.thumb) : null,
+      };
+    },
     memory: {
       read: () => remembered,
       write: async (next) => {
@@ -1160,20 +1136,17 @@ export const readKeepLibrary = async (): Promise<KeepLibrary> => {
 };
 
 /**
- * Each stored file's first chunk object, size, number of chunks and the size it had before it was split (null for one
- * stored whole, PAR-FMT-01): what a copy kept on the phone is checked against, since a file converted to the split
- * format or moved names new objects. A schema 10 library holds only files stored whole.
+ * Each stored file's first chunk object, and whether the file is stored whole (not split, PAR-FMT-01): what a copy kept
+ * on the phone is checked against, since a file converted to the split format names new objects. A schema 10 library
+ * holds only files stored whole.
  */
-export type FileLayout = { firstObjectKey: string; whole: boolean; sizeBytes: number; sourceSizeBytes: number | null; chunkCount: number };
-export const fileLayouts = async (): Promise<Map<string, FileLayout>> => {
+export const fileLayouts = async (): Promise<Map<string, { firstObjectKey: string; whole: boolean }>> => {
   const split = (await query<{ name: string }>("SELECT name FROM pragma_table_info('track_files')")).some((column) => column.name === "header_bytes");
   const whole = split ? "(f.header_bytes IS NULL AND f.source_size_bytes IS NULL AND f.tags_object_key IS NULL)" : "1";
-  const rows = await query<Omit<FileLayout, "whole"> & { id: string; whole: number }>(
-    `SELECT f.id AS id, c.object_key AS firstObjectKey, ${whole} AS whole, f.size_bytes AS sizeBytes, ${split ? "f.source_size_bytes" : "NULL"} AS sourceSizeBytes,
-       (SELECT COUNT(*) FROM track_file_chunks n WHERE n.track_file_id = f.id) AS chunkCount
-     FROM track_files f JOIN track_file_chunks c ON c.track_file_id = f.id AND c.idx = 0`
+  const rows = await query<{ id: string; firstObjectKey: string; whole: number }>(
+    `SELECT f.id AS id, c.object_key AS firstObjectKey, ${whole} AS whole FROM track_files f JOIN track_file_chunks c ON c.track_file_id = f.id AND c.idx = 0`
   );
-  return new Map(rows.map(({ id, whole, ...layout }) => [id, { ...layout, whole: !!whole }]));
+  return new Map(rows.map((row) => [row.id, { firstObjectKey: row.firstObjectKey, whole: !!row.whole }]));
 };
 
 /** One stored file's chunk objects and its song's title and artist, for the download queue and its notification. */

@@ -236,17 +236,6 @@ describe("saving a phone edit", () => {
     expect(events.map((event) => event.split(":")[0])).toEqual(["run", "changed", "put", "run", "changed", "put", "published", "changed"]);
   });
 
-  // #9176: the older library came back under the newer one's version, and the next save would have built on it.
-  it("puts back another device's newer library when the change was already moved to that one", async () => {
-    const offline = new Error("network down");
-    const { server, phone, deps } = harness([conflict(), offline], { reloadFails: true });
-    phone.batches = [["earlier"]];
-    server.version = 7;
-    await expect(createPhoneOpsSaver(deps).savePlaylistEdits([like])).rejects.toBe(offline);
-    expect(phone.restores).toBe(1);
-    expect(phone.batches).toEqual([]);
-  });
-
   it("puts back the copy from before the change when the server's library cannot be reopened either", async () => {
     const offline = new Error("network down");
     const { events, phone, deps } = harness([offline], { reloadFails: true });

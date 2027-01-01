@@ -16,12 +16,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as ParrotCore from "@space/parrot-core";
 import { createParrotOp, type ParrotLibraryOp } from "@space/parrot-library-db-definition";
 import { PARROT_LIBRARY_MIGRATIONS, PARROT_LIBRARY_SCHEMA_VERSION } from "@space/parrot-library-db-definition/migrations";
 import { buildMediaObjectKey } from "@space/shared/storagePlacement";
-import { convertedNames, isRecognisableStoredKey } from "@space/shared/storedNames";
+import { convertedNames } from "@space/shared/storedNames";
 import { decryptMediaObject, encryptMediaObject } from "@space/media-crypto";
 
 const T = "[PARROT-MOBILE-CONVERT-WIRING-001]";
@@ -30,8 +30,6 @@ const log = (step: string, detail: unknown = {}) => console.info(T, step, JSON.s
 const state = vi.hoisted(() => ({
   db: null as null | DatabaseSync,
   version: 7,
-  /** What the server's library meta says of the move (PRIV-SRV-07). */
-  moveStoredNames: false,
   storage: new Map<string, string>(),
   store: new Map<string, Uint8Array>(),
   downloads: [] as Array<{ key: string; purpose: unknown }>,
@@ -84,9 +82,6 @@ vi.mock("@space/shared/api", async () => {
   const { buildMediaObjectKey } = await vi.importActual<typeof import("@space/shared/storagePlacement")>("@space/shared/storagePlacement");
   return {
     getLibraryDb: async () => ({}),
-    getLibraryMeta: async () => ({ snapshotVersion: state.version, splitOriginals: true, moveStoredNames: state.moveStoredNames }),
-    getAccountStorage: async () => ({ limitBytes: null, usedBytes: 0, reservedBytes: 0 }),
-    accountFreeBytes: () => null,
     downloadStorageObjectViaTunnel: async (_token: string, key: string, options: { purpose?: string }) => {
       state.downloads.push({ key, purpose: options?.purpose });
       const sealed = state.store.get(key);
@@ -126,8 +121,7 @@ vi.mock("@space/library-db-definition/storageFormat", () => ({ STORAGE_FORMAT_VE
 // Cover copies use React Native's Image: a large copy of 3 bytes and a small one of 1.
 vi.mock("../src/lib/coverCopies", () => ({ phoneCoverCopies: async () => ({ large: new Uint8Array(3), thumb: new Uint8Array(1) }) }));
 vi.mock("../src/config", () => ({ API_BASE_URL: "http://localhost:8000" }));
-const platform = vi.hoisted(() => ({ OS: "android", isTV: false }));
-vi.mock("react-native", () => ({ Platform: platform }));
+vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
 // The phone's save queue, as far as the pass uses it: one save at a time, the ops written with the statements the
 // library's schema needs, and a 409 that runs the plan again on the library another device published.
 vi.mock("../src/lib/saveEdits", async () => {
@@ -140,7 +134,7 @@ vi.mock("../src/lib/saveEdits", async () => {
   };
   let queue: Promise<unknown> = Promise.resolve();
   return {
-    createPhoneOpsSaver: (deps: { published: (version: number) => void }) => ({
+    createPhoneOpsSaver: () => ({
       serial: <R,>(task: () => Promise<R>) => {
         const next = queue.then(task, task);
         queue = next.catch(() => undefined);
@@ -157,7 +151,6 @@ vi.mock("../src/lib/saveEdits", async () => {
         apply(published);
         state.saves.push(`${label}: ${published.map((op) => op.type).join(",")}`);
         state.version += 1;
-        deps.published(state.version);
         return state.version;
       },
       save: async () => state.version,
@@ -171,28 +164,19 @@ import { phoneChunkReads } from "../src/lib/chunkReads";
 
 const KEY_B64 = randomBytes(32).toString("base64");
 const KEY = Buffer.from(KEY_B64, "base64");
-let PLACEMENT = "plc-phone-01";
+const PLACEMENT = "plc-phone-01";
 const SONG = new Uint8Array(readFileSync(path.resolve(import.meta.dirname, "../../../../packages/parrot-core/tests/fixtures/stream/tone.mp3")));
-/** The same song with a picture in its ID3 tag. */
-const PICTURED = (() => {
-  const body = Buffer.concat([Buffer.from("\0image/png\0\x03\0", "latin1"), Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(64)]);
-  const sized = (size: number) => [(size >> 21) & 127, (size >> 14) & 127, (size >> 7) & 127, size & 127];
-  const frame = Buffer.concat([Buffer.from("APIC"), Buffer.from([0, 0, 0, body.length, 0, 0]), body]);
-  const sound = SONG[0] === 0x49 ? SONG.subarray(10 + ((SONG[6]! << 21) | (SONG[7]! << 14) | (SONG[8]! << 7) | SONG[9]!)) : SONG;
-  return new Uint8Array(Buffer.concat([Buffer.from("ID3\x03\0\0", "latin1"), Buffer.from(sized(frame.length)), frame, sound]));
-})();
 const CUT = 8000;
 const oldKey = (idx: number) => buildMediaObjectKey(PLACEMENT, `tf-1/chunk-${String(idx).padStart(5, "0")}`);
 const meta = { id: "seed", createdAt: "2026-12-18T00:00:00.000Z" };
 
 /** A library holding one song stored whole in two SFV1 chunks sealed with the library key, as an older Parrot stored it. */
-const seed = (song: Uint8Array, coverObjectKey: string | null) => {
+const seed = () => {
   const db = new DatabaseSync(":memory:");
   for (const sql of PARROT_LIBRARY_MIGRATIONS.flat()) db.exec(sql);
   db.exec(`PRAGMA user_version = ${PARROT_LIBRARY_SCHEMA_VERSION}`);
   state.db = db;
   state.version = 7;
-  state.moveStoredNames = false;
   state.storage.clear();
   state.store.clear();
   state.downloads = [];
@@ -203,20 +187,20 @@ const seed = (song: Uint8Array, coverObjectKey: string | null) => {
   state.replays = 0;
   state.uploaded = () => undefined;
   state.deleting = async () => undefined;
-  const parts = [song.subarray(0, CUT), song.subarray(CUT)];
+  const parts = [SONG.subarray(0, CUT), SONG.subarray(CUT)];
   parts.forEach((part, idx) => state.store.set(oldKey(idx), new Uint8Array(encryptMediaObject(part, KEY, 64))));
   const ops: ParrotLibraryOp[] = [
     createParrotOp("artist.upsert", { id: "ar-1", musicId: null, name: "Linnet Park", sortName: "Linnet Park" }, meta),
     createParrotOp(
       "album.upsert",
-      { id: "al-1", title: "Quiet Room", albumArtistId: "ar-1", year: 2020, kind: "studio", musicId: null, musicEditionId: null, coverObjectKey, coverThumbObjectKey: null, createdAt: 1 },
+      { id: "al-1", title: "Quiet Room", albumArtistId: "ar-1", year: 2020, kind: "studio", musicId: null, musicEditionId: null, coverObjectKey: "library/kept-cover", coverThumbObjectKey: null, createdAt: 1 },
       meta
     ),
     createParrotOp("track.upsert", { id: "tr-1", albumId: "al-1", disc: 1, number: 1, title: "Calm Song", artistId: "ar-1", durationMs: 1000, musicId: null }, meta),
     createParrotOp(
       "track_file.upsert",
       {
-        file: { id: "tf-1", trackId: "tr-1", codec: "mp3", container: "mp3", mime: "audio/mpeg", lossless: false, bitrateKbps: 64, sampleRate: 44100, sizeBytes: song.length, lightCopy: false, createdAt: 1 },
+        file: { id: "tf-1", trackId: "tr-1", codec: "mp3", container: "mp3", mime: "audio/mpeg", lossless: false, bitrateKbps: 64, sampleRate: 44100, sizeBytes: SONG.length, lightCopy: false, createdAt: 1 },
         chunks: parts.map((part, idx) => ({ idx, objectKey: oldKey(idx), plainOffset: idx * CUT, plainSize: part.length })),
       },
       meta
@@ -237,8 +221,8 @@ const memory = () => JSON.parse(state.storage.get(CONVERT_ORIGINALS_KEY) ?? "nul
 /** The song's bytes as a player reads them now: every chunk opened with the library key, in order. */
 const playedBytes = () => Buffer.concat(chunkKeys().map((key) => decryptMediaObject(state.store.get(key)!, KEY_B64)));
 
-const opened = async (song = SONG, coverObjectKey: string | null = "library/kept-cover") => {
-  const ops = seed(song, coverObjectKey);
+const opened = async () => {
+  const ops = seed();
   await openLibrary("token", KEY_B64);
   const { parrotOpStatements } = await vi.importActual<typeof ParrotCore>("@space/parrot-core");
   for (const { sql, params } of parrotOpStatements(ops)) state.db!.prepare(sql).run(...(params as never[]));
@@ -246,14 +230,13 @@ const opened = async (song = SONG, coverObjectKey: string | null = "library/kept
 };
 
 /** Runs a pass with Date and timers faked: the grace (and the wait for readers) goes by without waiting for it. */
-const pass = async (signal: AbortSignal, { split = true, onWifi = async () => true }: { split?: boolean; onWifi?: () => Promise<boolean> } = {}) => {
+const pass = async (signal: AbortSignal, onConverted?: (ids: string[]) => void) => {
   const converted: string[][] = [];
   const running = autoConvertOriginals({
     signal,
-    split,
-    onWifi,
     converted: (ids) => {
       converted.push(ids);
+      onConverted?.(ids);
     },
   });
   let settled = false;
@@ -263,10 +246,7 @@ const pass = async (signal: AbortSignal, { split = true, onWifi = async () => tr
 };
 
 describe("the phone's split-originals conversion", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    Object.assign(platform, { OS: "android", isTV: false });
-  });
+  afterEach(() => vi.useRealTimers());
 
   it("converts a song stored whole: own reads (export), SFV1 pieces on its placement, one publish replayed on a 409, the same song, old chunks gone after the grace", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: Date.UTC(2026, 11, 18) });
@@ -302,13 +282,7 @@ describe("the phone's split-originals conversion", () => {
     expect([...state.store.keys()].filter((key) => key.includes("/chunk-"))).toEqual([]);
     expect(memory()).toEqual({ pending: {}, skipped: {} });
     console.info(T, "phase: a kept copy is checked against the file's new first piece, no longer stored whole");
-    expect((await fileLayouts()).get("tf-1")).toEqual({
-      firstObjectKey: chunkKeys()[0],
-      whole: false,
-      sizeBytes: fileRow().size_bytes,
-      sourceSizeBytes: SONG.length,
-      chunkCount: chunkKeys().length,
-    });
+    expect((await fileLayouts()).get("tf-1")).toEqual({ firstObjectKey: chunkKeys()[0], whole: false });
 
     console.info(T, "phase: a second pass finds nothing stored whole");
     const again = await pass(new AbortController().signal);
@@ -318,23 +292,6 @@ describe("the phone's split-originals conversion", () => {
     expect(state.storage.has(CONVERT_ORIGINALS_KEY)).toBe(true);
     await removeLibrary();
     expect(state.storage.has(CONVERT_ORIGINALS_KEY)).toBe(false);
-  });
-
-  // The Apple TV app links no image resizer: the cover would fail to save, and the cut song no longer holds the picture.
-  it.each([
-    { os: "android", isTV: false, converted: 1 },
-    { os: "ios", isTV: false, converted: 1 },
-    { os: "ios", isTV: true, converted: 0 },
-  ])("a song holding its album's only cover, on $os (TV: $isTV): $converted converted", async ({ os, isTV, converted }) => {
-    Object.assign(platform, { OS: os, isTV });
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: Date.UTC(2026, 11, 18) });
-    await opened(PICTURED, null);
-    const { report } = await pass(new AbortController().signal);
-    const { cover } = state.db!.prepare("SELECT cover_object_key AS cover FROM albums WHERE id = 'al-1'").get() as { cover: string | null };
-    log("pictured song", { os, isTV, report, cover, deleted: state.deleted });
-    expect(report).toMatchObject({ candidates: 1, converted, failed: 0 });
-    expect(cover !== null).toBe(converted === 1);
-    expect(state.deleted.length > 0).toBe(converted === 1);
   });
 
   it("a pass stopped while storing (sign-out, app killed) publishes nothing, and the next one carries on with the same pieces", async () => {
@@ -408,52 +365,13 @@ describe("the phone's split-originals conversion", () => {
   });
 });
 
-// @req PRIV-SRV-07[parrot]
-describe("the phone's move off recognisable names", () => {
-  beforeEach(() => {
-    PLACEMENT = "parrot-0123456789abcdef0123456789abcdef";
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: Date.UTC(2026, 11, 31) });
-  });
-  afterEach(() => {
-    PLACEMENT = "plc-phone-01";
-    vi.useRealTimers();
-  });
-
-  it("on Wi-Fi with the switch on, the song is stored under neutral names, the same bytes, and the old pieces go", async () => {
-    await opened();
-    state.moveStoredNames = true;
-    const old = chunkKeys();
-    const { report } = await pass(new AbortController().signal, { split: false });
-    log("moved", { report, chunks: chunkKeys(), deleted: state.deleted });
-    expect(report).toMatchObject({ converted: 1, removed: 2, failed: 0 });
-    expect(chunkKeys()).toHaveLength(2);
-    for (const key of chunkKeys()) expect(isRecognisableStoredKey(key)).toBe(false);
-    expect(playedBytes().equals(Buffer.from(SONG))).toBe(true);
-    expect(state.deleted.sort()).toEqual(old);
-    expect((await fileLayouts()).get("tf-1")).toMatchObject({ whole: true, sizeBytes: SONG.length, chunkCount: 2 });
-  });
-
-  it.each([
-    ["on mobile data", true, async () => false],
-    ["with the switch off", false, async () => true],
-  ])("moves nothing %s", async (_why, on, onWifi) => {
-    await opened();
-    state.moveStoredNames = on;
-    const old = chunkKeys();
-    await pass(new AbortController().signal, { split: false, onWifi });
-    expect([state.downloads, state.uploads, state.deleted]).toEqual([[], [], []]);
-    expect(chunkKeys()).toEqual(old);
-  });
-});
-
 describe("the phone session runs it", () => {
   const source = (rel: string) => readFileSync(path.resolve(import.meta.dirname, "../src", rel), "utf8");
   const session = source("state/session.tsx");
 
-  it("once the library is loaded, only for a split-format library or a move, and stops it at sign-out and when the key goes", () => {
+  it("once the library is loaded, only for a split-format library, and stops it at sign-out and when the key goes", () => {
     console.info(T, "phase: session wiring");
-    expect(session).toMatch(/startCopyChanges\(\);[\s\S]{0,400}if \(meta\.splitOriginals === true \|\| meta\.moveStoredNames === true\) startConvertOriginals\(meta\.splitOriginals === true\);/);
-    expect(session).toMatch(/onWifi: phoneOnWifiOrCable/);
+    expect(session).toMatch(/startCopyChanges\(\);[\s\S]{0,300}if \(meta\.splitOriginals === true\) startConvertOriginals\(\);/);
     expect(session).toMatch(/stopCopyChanges\(\);\n\s+stopConvertOriginals\(\);/);
     // The shared session stops the app's work, then removes the library, at sign-out and when the key goes.
     expect(session).toMatch(/stopWork: async \(why\) => \{[\s\S]*?\n\s+stopConvertOriginals\(\);[\s\S]*?\n\s+removeLibrary,/);

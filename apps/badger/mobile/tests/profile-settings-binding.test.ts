@@ -52,7 +52,6 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
 vi.mock("react-native", () => ({
   Platform: { OS: "android" },
   I18nManager: { getConstants: () => ({ localeIdentifier: "en_US" }) },
-  Dimensions: { get: () => ({ width: 411, height: 891 }) },
   Settings: { get: () => undefined },
 }));
 

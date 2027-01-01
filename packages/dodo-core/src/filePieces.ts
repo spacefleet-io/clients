@@ -27,9 +27,6 @@ const PATIENT_WAIT_MS = 5_000;
  * 1 MB side by side on a slow link.
  */
 const PIECE_LIMIT_MS = 120_000;
-/** What a page learns from one part makes it ask for the next: the rest of the file waits this long after the last one. */
-const PAGE_FIRST_MS = 300;
-const LOOK_AGAIN_MS = 100;
 
 export const goOn = (wanted: Wanted) => {
   if (wanted.stopped) throw wanted.stopped;
@@ -56,72 +53,19 @@ export type FilePiecesOptions = {
 };
 
 export type FilePieces = {
-  /**
-   * The part asked for, shorter at the end of the file. `later`: nobody waits for it yet, so its pieces are only the
-   * next ones of a running `fetchAll`.
-   */
-  read: (offset: number, length: number, later?: boolean) => Promise<Uint8Array<ArrayBuffer>>;
-  /**
-   * Has every piece on this device: from the part read last to the file's end, then back from it to the start. `patient`
-   * waits for a lost connection to return instead of giving up.
-   */
+  /** The part asked for, shorter at the end of the file. */
+  read: (offset: number, length: number) => Promise<Uint8Array<ArrayBuffer>>;
+  /** Has every piece on this device. `patient` waits for a lost connection to return instead of giving up. */
   fetchAll: (atOnce: number, patient: boolean) => Promise<void>;
 };
 
 type Piece = { plain: Uint8Array; written: Promise<void> };
-type Turn = { come: () => void; reached: Promise<void> };
 
 export const openFilePieces = ({ file, wanted, keeping, mayDownload, download, unseal, log }: FilePiecesOptions): FilePieces => {
   const chunks = [...file.chunks].sort((a, b) => a.plainOffset - b.plainOffset);
   const onTheirWay = new Map<string, Promise<Piece>>();
   /** The one read last is at the end. */
   const inMemory = new Map<string, Uint8Array>();
-  /** Each counts until a moment after its answer. */
-  let partsAsked = 0;
-  /** Where the part asked for last starts, but for those wanted later. */
-  let lastRead = 0;
-  /** What a running `fetchAll` has yet to begin. */
-  let waiting: { objectKey: string; end: number }[] = [];
-  /** Those of them wanted later. */
-  const turns = new Map<string, Turn>();
-
-  const endTurns = () => {
-    for (const { come } of turns.values()) come();
-    turns.clear();
-  };
-
-  /** Until the piece is begun with the rest of the file, or need not wait for that. */
-  const turnOf = async (objectKey: string) => {
-    if (inMemory.has(objectKey) || onTheirWay.has(objectKey) || !waiting.some((each) => each.objectKey === objectKey)) return;
-    let turn = turns.get(objectKey);
-    if (!turn) {
-      let come = () => {};
-      // Executor form: Hermes does not guarantee `Promise.withResolvers`.
-      const reached = new Promise<void>((resolve) => { come = resolve; });
-      turn = { come, reached };
-      turns.set(objectKey, turn);
-    }
-    await turn.reached;
-  };
-
-  const takeNext = () => {
-    let index = turns.size > 0 ? waiting.findIndex(({ objectKey }) => turns.has(objectKey)) : -1;
-    if (index < 0) index = waiting.findIndex(({ end }) => end > lastRead);
-    // Past the end, -1 takes the last one left: the nearest before the page.
-    const next = waiting.splice(index, 1)[0];
-    if (next) {
-      turns.get(next.objectKey)?.come();
-      turns.delete(next.objectKey);
-    }
-    return next;
-  };
-
-  const pageIsServed = async () => {
-    while (!wanted.stopped && partsAsked > 0) {
-      await new Promise<void>((resolve) => { setTimeout(resolve, LOOK_AGAIN_MS); });
-    }
-    goOn(wanted);
-  };
 
   /** Null when it is missing or damaged, so it is fetched again. */
   const readKept = async (objectKey: string) => {
@@ -173,43 +117,27 @@ export const openFilePieces = ({ file, wanted, keeping, mayDownload, download, u
   };
 
   return {
-    read: async (offset, length, later = false) => {
+    read: async (offset, length) => {
       goOn(wanted);
       const start = Math.max(0, Math.min(offset, file.sizeBytes));
       const end = Math.max(start, Math.min(start + length, file.sizeBytes));
       const part = new Uint8Array(end - start);
-      if (!later) {
-        lastRead = start;
-        partsAsked += 1;
-        // The page may now wait for what was only wanted later, and the rest of the file stands still.
-        endTurns();
-      }
-      try {
-        await Promise.all(
-          chunks.map(async ({ objectKey, plainOffset }, index) => {
-            if (plainOffset >= end || (chunks[index + 1]?.plainOffset ?? file.sizeBytes) <= start) return;
-            if (later) await turnOf(objectKey);
-            const plain = await plainOf(objectKey);
-            part.set(plain.subarray(Math.max(0, start - plainOffset), end - plainOffset), Math.max(0, plainOffset - start));
-          }),
-        );
-      } finally {
-        if (!later) setTimeout(() => { partsAsked -= 1; }, PAGE_FIRST_MS);
-      }
+      await Promise.all(
+        chunks.map(async ({ objectKey, plainOffset }, index) => {
+          if (plainOffset >= end || (chunks[index + 1]?.plainOffset ?? file.sizeBytes) <= start) return;
+          const plain = await plainOf(objectKey);
+          part.set(plain.subarray(Math.max(0, start - plainOffset), end - plainOffset), Math.max(0, plainOffset - start));
+        }),
+      );
       goOn(wanted);
       return part;
     },
     fetchAll: async (atOnce, patient) => {
-      waiting = chunks.map(({ objectKey }, index) => ({ objectKey, end: chunks[index + 1]?.plainOffset ?? file.sizeBytes }));
+      const waiting = chunks.values();
       let failed = false;
       const fetchPieces = async () => {
-        while (waiting.length > 0) {
+        for (const { objectKey } of waiting) {
           try {
-            if (partsAsked > 0) await pageIsServed();
-            // Chosen only now: the page may have gone elsewhere meanwhile.
-            const next = takeNext();
-            if (!next) return;
-            const { objectKey } = next;
             const { written } = await retry(() => piece(objectKey), {
               attempts: patient ? Infinity : 1,
               backoffMs: () => PATIENT_WAIT_MS,
@@ -219,8 +147,6 @@ export const openFilePieces = ({ file, wanted, keeping, mayDownload, download, u
             goOn(wanted);
           } catch (error) {
             failed = true;
-            waiting = [];
-            endTurns();
             throw error;
           }
           if (failed) return;

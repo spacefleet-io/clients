@@ -41,7 +41,7 @@ describe("Parrot phone: refresh through one list per copy", () => {
 
   it("starts it when the server's library opens and stops it at sign-out", () => {
     console.info(T, "phase: session wiring");
-    expect(session).toMatch(/\n\s+startCopyChanges\(\);/);
+    expect(session).toMatch(/startAutoCovers\(\);\n\s+startCopyChanges\(\);/);
     expect(session).toContain("changes: async (since) => (await lookupClient()).musicCopyChanges(since)");
     expect(session).toContain("albums: async (question) => (await lookupClient()).musicAlbums(question)");
     expect(session).toMatch(/autoRefreshCopyChanges\(\{[\s\S]*?canSpend: aboveTicketFloor/);

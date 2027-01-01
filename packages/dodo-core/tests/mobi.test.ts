@@ -3,7 +3,6 @@
  * @level unit
  * @req DODO-FMT-01[dodo]
  * @req DODO-FMT-03[dodo]
- * @req DODO-FMT-14[dodo]
  * @req DODO-READ-12[dodo]
  * @req DODO-SYNC-03[dodo]
  * @req DODO-SYNC-07[dodo]
@@ -19,7 +18,6 @@ import { fromBestPart, isMobi, openMobi } from "../src/mobi";
 import { readMobiChapters, readMobiContents, readMobiFlows, readMobiIndex } from "../src/mobiIndex";
 import { textUnpacker } from "../src/mobiText";
 import { kindle, kindleFile, kindleRecords, type KindleOptions } from "../testing/mobi";
-import { passageIn } from "../testing/texts";
 
 const text = `<html><body>${Array.from({ length: 400 }, (_, index) => `<p>Line ${index} of the café by the sea.</p>`).join("")}</body></html>`;
 const about: NonNullable<KindleOptions["about"]> = [
@@ -257,13 +255,4 @@ test("a book whose table of contents is damaged has no chapters, and nothing els
   const damaged = changed(options, table, (view) => view.setUint32(0, 0));
   expect(await chaptersOf(damaged)).toEqual([]);
   expect(openMobi(damaged).info.authors).toEqual(openMobi(kindle(options)).info.authors);
-});
-
-test("a Kindle book that names another language than its words has the one of its words", async () => {
-  const words = Array.from({ length: 60 }, (_, number) => `<p>${passageIn("en", number)}</p>`).join("");
-  const described = async (language: string) => {
-    const file = kindle({ text: `<html><body>${words}</body></html>`, compression: 2, about: [[503, "A tale"], [524, language]] });
-    return (await describeBook({ size: file.length, read: async (offset, length) => file.slice(offset, offset + length) })).info.language;
-  };
-  expect([await described("fr"), await described("en-US")]).toEqual(["en", "en-US"]);
 });

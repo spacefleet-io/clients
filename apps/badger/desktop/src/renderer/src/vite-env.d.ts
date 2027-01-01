@@ -291,7 +291,6 @@ interface Window {
       subtitles: { count: number; languages: string[] };
       chapters: { count: number };
       durationSeconds: number | null;
-      title?: string | null;
       audioTracks: Array<{ index: number; language: string; label: string; codec: string | null; channels: number | null }>;
       subtitleTracks: Array<{ index: number; language: string; label: string; codec: string | null }>;
     }>;

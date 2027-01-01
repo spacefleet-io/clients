@@ -5,10 +5,7 @@ import { Button } from "@space/ui";
 import { DesktopFeedbackDialog, desktopFeedbackStrings, type DesktopFeedbackInput } from "@space/desktop-shell/components";
 import { recentFailedRequestIds } from "@space/shared/apiFailure";
 import { isClientUiLanguage } from "@space/shared/i18n";
-import { rendererLogger } from "@/logger";
 import { SettingGroup, SettingRow } from "../kit";
-
-const log = rendererLogger.child({ scope: "settings-support" });
 
 /**
  * Settings > Help & feedback: "Send feedback" (UX-SUP-05) opens the desktop form Parrot uses too (REL-FAM-05). Main
@@ -47,7 +44,7 @@ export default function SupportSection() {
               onClick={() => {
                 if (!openLogFolder) return;
                 void openLogFolder().then((result) => {
-                  if (!result.ok) log.warn({ path: result.path, error: result.error }, "could not open the log folder");
+                  if (!result.ok) console.warn(`[settings] could not open the log folder ${result.path}: ${result.error ?? ""}`);
                 });
               }}
               data-testid="settings-open-log-folder"

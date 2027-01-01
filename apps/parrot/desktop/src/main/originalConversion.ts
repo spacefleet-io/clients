@@ -1,7 +1,6 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { decryptMediaObject, sealMediaObjectWithPadding } from "@space/media-crypto";
 import {
-  parrotMoveSwitch,
   runParrotOriginalConversion,
   type ParrotChunkReads,
   type ParrotLibraryQuery,
@@ -18,7 +17,6 @@ import type { ParrotLibraryOp } from "@space/parrot-library-db-definition";
  * the background, by `runParrotOriginalConversion`. This is the desktop's wiring of it: the pass runs only once the
  * library loaded and only when the account's library meta says `splitOriginals: true`; an import starting and the
  * sign-out stop it (the next pass carries on from `parrot-convert.json`, which the sign-out removes).
- * PRIV-SRV-07: with `moveStoredNames: true` the same pass moves the songs stored under recognisable names.
  */
 
 /** The signed-in account and its library key, once its library is loaded; null otherwise. */
@@ -35,12 +33,8 @@ export type OriginalConversionUploadOptions = {
 
 export type OriginalConversionDeps = {
   session: () => OriginalConversionSession | null;
-  /** The account's library meta: read at each pass start, and again during a move. */
-  meta: (token: string) => Promise<{ splitOriginals?: boolean; moveStoredNames?: boolean }>;
-  /** Whether the open library is `session`'s, at the version last published. */
-  current: (session: OriginalConversionSession) => Promise<boolean>;
-  /** The account's free room; null = no limit. */
-  freeBytes: (token: string) => Promise<number | null>;
+  /** The account's `LibraryMeta.splitOriginals`, read at each pass start. */
+  splitOriginals: (token: string) => Promise<boolean>;
   query: () => ParrotLibraryQuery;
   download: (token: string, objectKey: string) => Promise<Uint8Array>;
   upload: (token: string, rawKey: string, sealed: Uint8Array, options: OriginalConversionUploadOptions) => Promise<string>;
@@ -118,11 +112,7 @@ export const createOriginalConversion = (deps: OriginalConversionDeps): Original
     }
   };
 
-  const argsFor = (
-    session: OriginalConversionSession,
-    signal: AbortSignal,
-    on: { split: boolean; moveSwitch: () => Promise<boolean> }
-  ): ParrotOriginalConversionArgs => {
+  const argsFor = (session: OriginalConversionSession, signal: AbortSignal): ParrotOriginalConversionArgs => {
     const { token, key } = session;
     const libraryKey = Buffer.from(key, "base64");
     const passAccount = account;
@@ -142,11 +132,6 @@ export const createOriginalConversion = (deps: OriginalConversionDeps): Original
       deleteObjects: (objectKeys) => deps.deleteObjects(token, objectKeys),
       reads: deps.reads,
       whenFree: deps.whenFree,
-      split: on.split,
-      // The library key replaced meanwhile: pieces sealed with the old one must not be stored any more.
-      moveNames: async () => deps.session()?.key === key && (await on.moveSwitch()),
-      current: () => deps.current(session),
-      freeBytes: () => deps.freeBytes(token),
       publish: async (rebase) => {
         if (!(await deps.publish(rebase, session, signal))) throw new Error("the library could not be published");
       },
@@ -182,16 +167,15 @@ export const createOriginalConversion = (deps: OriginalConversionDeps): Original
           await previous;
         }
         stopper.signal.throwIfAborted();
-        const { splitOriginals, moveStoredNames } = await deps.meta(session.token);
+        const on = await deps.splitOriginals(session.token);
         stopper.signal.throwIfAborted();
-        if (!splitOriginals && !moveStoredNames) {
-          deps.log("[parrot-convert] skipped: splitOriginals and moveStoredNames off");
+        if (!on) {
+          deps.log("[parrot-convert] skipped: splitOriginals off");
           return;
         }
-        const moveSwitch = parrotMoveSwitch(async () => (await deps.meta(session.token)).moveStoredNames === true, deps.now);
         const started = deps.now();
         deps.log("[parrot-convert] pass starting");
-        const report = await run(argsFor(session, stopper.signal, { split: splitOriginals === true, moveSwitch }));
+        const report = await run(argsFor(session, stopper.signal));
         deps.log(`[parrot-convert] pass ended in ${deps.now() - started} ms: ${JSON.stringify(report)}`);
       })()
         .catch((error: unknown) => {

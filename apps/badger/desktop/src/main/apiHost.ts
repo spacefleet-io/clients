@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PRODUCTION_API_BASE_URL } from "@space/shared/productionApi";
 import { currentDesktopBuildEnv, isDesktopDevBuild } from "../shared/devBuild";
-import { getUserDataPath } from "@space/library-db-runtime/userDataPath";
+import { getUserDataPath } from "./userDataPath";
 
 const DEV_API_BASE_URL = "http://127.0.0.1:3000";
 const CONFIG_FILENAME = "runtime-config.json";

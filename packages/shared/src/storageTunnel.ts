@@ -230,8 +230,7 @@ export class StorageMediaPlacementError extends StorageTunnelError {
 
 // Error codes fetch/sockets raise when the gateway is down or drops the
 // connection: Bun (`ConnectionRefused`, `ConnectionClosed`), Node/undici
-// (`ECONN*`, `UND_ERR_*`; undici nests it under `cause`). React Native's fetch has no code, only the message
-// "Network request failed".
+// (`ECONN*`, `UND_ERR_*`; undici nests it under `cause`).
 const TRANSIENT_NETWORK_ERROR_CODES: Record<string, true> = {
   ConnectionRefused: true,
   ConnectionClosed: true,
@@ -242,7 +241,7 @@ const TRANSIENT_NETWORK_ERROR_CODES: Record<string, true> = {
   UND_ERR_CONNECT_TIMEOUT: true,
 };
 const TRANSIENT_NETWORK_ERROR_MESSAGE =
-  /unable to connect|socket connection was closed unexpectedly|fetch failed|network request failed|econnrefused|econnreset|socket hang up|^ws_closed$/i;
+  /unable to connect|socket connection was closed unexpectedly|fetch failed|econnrefused|econnreset|socket hang up|^ws_closed$/i;
 
 /** True when `value` is an object whose `code` is a transient network error code. */
 const hasTransientNetworkCode = (value: unknown): boolean =>
@@ -2320,11 +2319,6 @@ export const createUserStorageTunnelClient = (input: {
       const session = await readSessionResponse(res, baseUrl);
       observeTraffic(baseUrl, session.traffic);
       return session;
-    } catch (err) {
-      // Only the bound above aborts this request, and the platform's abort error says nothing of a slow connection:
-      // named as the network's failure, the open is tried again (STOR-GATEWAY-01).
-      if (controller.signal.aborted) throw new Error("Network request failed: storage session open timed out", { cause: err });
-      throw err;
     } finally {
       clearTimeout(timer);
     }

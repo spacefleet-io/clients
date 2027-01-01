@@ -170,7 +170,6 @@ type Candidate = {
     subtitles: { count: number; languages: string[] };
     chapters: { count: number };
     durationSeconds: number | null;
-    title?: string | null;
     audioTracks: Array<{ index: number; language: string; label: string; codec: string | null; channels: number | null }>;
     subtitleTracks: Array<{ index: number; language: string; label: string; codec: string | null }>;
   } | null;
@@ -1278,7 +1277,6 @@ export default function FileIngestionDialog({
         const files = slot.videoVariants.map((entry) => ({
           candidateId: entry.candidate.id,
           fileName: entry.candidate.name,
-          containerTitle: entry.candidate.probe?.title ?? null,
           quality: entry.quality,
           durationSeconds: entry.candidate.probe?.durationSeconds ?? null,
         }));
@@ -1286,7 +1284,6 @@ export default function FileIngestionDialog({
         const plan = planEditionSlot(
           {
             slotId: slot.id,
-            mediaTitle: match.title,
             files,
             storedEditions: storedEditions.map((edition) => ({
               id: edition.id,
@@ -1311,6 +1308,7 @@ export default function FileIngestionDialog({
       }
     }
     return { slots, detailsPending: [...detailsPending] };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- listEpisodeGroups reads only its argument
   }, [editionAnswers, getMediaDetails, media, mergedGroups]);
   const editionSlots = editionSlotState.slots;
   const editionDetailsPendingCount = editionSlotState.detailsPending.length;

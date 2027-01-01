@@ -8,7 +8,6 @@ import { NotAnEpubError, openEpub } from "./epub";
 import { fromBestPart, isMobi, openMobi } from "./mobi";
 import { readMobiChapters, readMobiFlows } from "./mobiIndex";
 import { cutOlderText, newerChapters, olderChapters } from "./mobiSections";
-import { sampleOf, samplePlaces, writtenLanguage } from "./textLanguage";
 import type { BookFileSource } from "./zip";
 
 export type BookDescription = { format: BookFormat; kind: BookKind; info: BookInfo; chapters: BookChapter[]; pageList: ComicPageList | null; cover: CoverCopies | null };
@@ -56,27 +55,26 @@ const describeZip = async (source: BookFileSource): Promise<DescribedBook> => {
 export const describeBook = async (source: BookFileSource): Promise<DescribedBook> => {
   if (!isMobi(await source.read(0, HEAD_BYTES))) return describeZip(source);
   const mobi = openMobi(await source.read(0, source.size));
-  const { chapters, samples } = fromBestPart(mobi, (part) => {
-    let text = part.readText();
+  const chapters = fromBestPart(mobi, (part) => {
+    const text = part.readText();
     let list: () => BookChapter[] = () => olderChapters(part, cutOlderText(text));
     if (part.version >= 8) {
-      [text] = readMobiFlows(part, text);
-      const sections = readMobiChapters(part, text.length);
-      list = () => newerChapters(part, text, sections);
+      const [shown] = readMobiFlows(part, text);
+      const sections = readMobiChapters(part, shown.length);
+      list = () => newerChapters(part, shown, sections);
     }
-    const samples = samplePlaces.map((share) => sampleOf(text.length, share, (from, to) => part.decode(text.subarray(from, to))));
     try {
-      return { chapters: list(), samples };
+      return list();
     } catch {
       // The reader opens a book whose table of contents is damaged too.
-      return { chapters: [], samples };
+      return [];
     }
   });
   return {
     // The older form comes last; an AZW3 file holds the newer one alone.
     format: mobi.parts.at(-1)!.version >= 8 ? "azw3" : "mobi",
     kind: "book",
-    info: { ...mobi.info, language: await writtenLanguage(mobi.info.language, samples) },
+    info: mobi.info,
     chapters,
     pageList: null,
     readCover: async () => withinCaps(mobi.readCover(COVER_MAX_BYTES)),

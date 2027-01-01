@@ -79,7 +79,7 @@ vi.mock("../src/lib/library", () => ({
   coverUri: async () => null,
   keptCoverUri: () => null,
 }));
-vi.mock("../src/lib/kept", () => ({ keptFileIdFor: () => null, keptLayout: (file: unknown) => file }));
+vi.mock("../src/lib/kept", () => ({ keptFileIdFor: () => null }));
 vi.mock("../src/lib/evenVolume", () => ({ getEvenVolume: () => ({ on: false, level: "normal" }), subscribeEvenVolume: () => () => undefined }));
 vi.mock("../src/lib/streamSlot", () => ({ acquireStream: async () => h.stream, releaseStream: async () => undefined }));
 vi.mock("../src/state/session", () => ({ useSignedIn: () => ({ token: "tok", libraryKey: "lk" }) }));

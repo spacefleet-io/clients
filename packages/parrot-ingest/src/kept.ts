@@ -15,8 +15,6 @@ import { listParrotPlaylists, type ParrotLibraryDb, type ParrotLibraryFile } fro
 export type ParrotKeptFiles = {
   /** Ids of the files fully on this computer. */
   fileIds(): string[];
-  /** The stored names a kept file's chunks were downloaded under. */
-  objectKeys(fileId: string): readonly string[];
   /** Bytes a kept file takes (its sealed chunks). */
   storedBytes(fileId: string): number;
   /** Downloads the chunks not here yet, then lists the file as kept. `stop()` true = give up quietly (unkept meanwhile). */
@@ -59,7 +57,6 @@ export const createParrotKeptFiles = async (input: {
 
   return {
     fileIds: () => Object.keys(manifest),
-    objectKeys: (fileId) => manifest[fileId]?.objectKeys ?? [],
     storedBytes: (fileId) => manifest[fileId]?.bytes ?? 0,
     keep: async (file, stop) => {
       await fs.mkdir(path.join(input.dir, "objects"), { recursive: true });

@@ -347,10 +347,6 @@ export type AccountStorageSummary = {
 export const getAccountStorage = (token: string): Promise<AccountStorageSummary> =>
   unwrap(sdk.getAccountStorage(scoped(token)));
 
-/** The room left in the account before its limit, what uploads under way reserved counted as taken; null = no limit. */
-export const accountFreeBytes = ({ limitBytes, usedBytes, reservedBytes }: AccountStorageSummary): number | null =>
-  limitBytes == null ? null : Math.max(0, limitBytes - usedBytes - reservedBytes);
-
 export type UpdateSubscriptionOptions = {
   addonCount?: number;
   billingPeriod?: BillingPeriod;
@@ -923,11 +919,6 @@ export type LibraryMeta = {
    * Badger: store whole, convert nothing.
    */
   splitOriginals?: boolean;
-  /**
-   * Parrot only: whether this account's apps move the music stored under recognisable names to neutral ones
-   * (PRIV-SRV-07, `PARROT_MOVE_STORED_NAMES` on the API, nobody unless set). Absent from older servers: move nothing.
-   */
-  moveStoredNames?: boolean;
 };
 
 /**

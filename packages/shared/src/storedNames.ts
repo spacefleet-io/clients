@@ -36,19 +36,10 @@ export const storedFileNames = (input: { libraryKey: Uint8Array; appId: string; 
 };
 
 /**
- * The names of the pieces one conversion attempt stores beside the ones they replace, and the folder a move stores them
- * in. `attempt` is random and known only to the device, so a resumed attempt finds its names again and the server
- * learns nothing from them.
+ * The names of the pieces one conversion attempt stores beside the ones they replace. `attempt` is random and known
+ * only to the device, so a resumed attempt finds its names again and the server learns nothing from them.
  */
 export const convertedNames = (attempt: string) => {
   const key = utf8ToBytes(attempt);
-  return {
-    placementId: keyedName(key, "placement"),
-    piece: (idx: number): string => keyedName(key, "piece", idx),
-    tags: keyedName(key, "tags"),
-  };
+  return { piece: (idx: number): string => keyedName(key, "piece", idx), tags: keyedName(key, "tags") };
 };
-
-/** Whether `objectKey` is in a folder named from the file's own hash, as Parrot stored songs before PRIV-SRV-06. */
-export const isRecognisableStoredKey = (objectKey: string): boolean => objectKey.startsWith(RECOGNISABLE_PREFIX);
-export const RECOGNISABLE_PREFIX = "media/parrot-";
