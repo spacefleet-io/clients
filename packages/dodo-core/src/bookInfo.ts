@@ -1,6 +1,5 @@
 /** What every kind of book file is read into, and how its own words are cleaned (DODO-FMT-01, DODO-FMT-03). */
 import { findMediaLanguage } from "@space/shared/media-languages";
-import { withoutGarbledLetters, withoutMarkdown } from "./descriptionText";
 import { withHtmlSigns } from "./htmlSigns";
 
 /** Who locked a file; `password` when it opens with one, `unknown` when the file does not say. */
@@ -67,7 +66,7 @@ export const plainText = (html: string): string =>
 
 /** What a file says its book is about. Some copies begin it with the word "SUMMARY:". */
 export const descriptionOf = (html: string): string | null =>
-  withoutMarkdown(plainText(withoutGarbledLetters(html.slice(0, MAX_DESCRIPTION_CHARS)))).replace(/^summary:\s*/i, "") || null;
+  plainText(html.slice(0, MAX_DESCRIPTION_CHARS)).replace(/^summary:\s*/i, "") || null;
 
 /** A name whose spaces were written as underscores: "Le_Tour_du_monde" is "Le Tour du monde". */
 export const spacedName = (text: string): string => {

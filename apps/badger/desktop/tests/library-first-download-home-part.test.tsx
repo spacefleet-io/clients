@@ -49,10 +49,7 @@ vi.mock("@space/desktop-shell/services/runtime-status", () => ({ useRuntimeInsta
 // Background passes that start once the library is open: not under test.
 vi.mock("@/lib/libraryRemoteSyncStream", () => ({ attachLibraryRemoteSyncStream: () => () => undefined }));
 vi.mock("@/lib/crewBackfill", () => ({ startCrewBackfill: () => ({ stop: () => undefined, done: Promise.resolve(null) }) }));
-vi.mock("@/lib/titleSetsPass", () => ({
-  startTitleSetsFill: () => ({ stop: () => undefined, done: Promise.resolve(null) }),
-  createTitleSetsRunner: () => ({ request: () => undefined, idle: () => Promise.resolve(), stop: () => undefined }),
-}));
+vi.mock("@/lib/titleSetsPass", () => ({ startTitleSetsFill: () => ({ stop: () => undefined, done: Promise.resolve(null) }) }));
 vi.mock("@space/library-db-runtime/castRefetch", () => ({ refetchCollapsedCasts: () => new Promise(() => undefined) }));
 vi.mock("@space/library-db-definition/artworkCopy", async (original) => ({
   ...(await original<object>()),

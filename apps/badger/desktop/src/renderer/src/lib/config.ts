@@ -9,7 +9,7 @@ import {
   defaultCodecForQuality,
   type CodecPreset,
   type QualityPreset,
-} from "@space/ingest-core/quality";
+} from "../../../shared/quality";
 import { coerceLaneCap, coerceWatchedDirectories, type WatchedDirectory } from "../../../shared/deviceCapacity";
 import { rendererLogger } from "@/logger";
 

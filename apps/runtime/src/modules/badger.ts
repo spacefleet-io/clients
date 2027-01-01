@@ -28,7 +28,6 @@ import { LEFTOVER_GRACE_MS, type StoredPiece } from "@space/shared/storageLeftov
 import {
   buildTracks,
   resolveTranscodeOutputs,
-  type LabQueueConfig,
   type QueuePreset,
 } from "@space/ingest-core/labQueueShared";
 import type { SourceCodec } from "@space/ingest-core/quality";
@@ -189,6 +188,15 @@ export const checkProgressFault = (
     process.exit(137);
   }
   return false;
+};
+
+type LabQueueConfig = {
+  enableCodecSelection: boolean;
+  transcodeOutputs: Array<{ quality: string; codec: string }>;
+  maxParallelTranscodes?: number;
+  uiLanguage: string;
+  token?: string | null;
+  libraryKeyBase64?: string | null;
 };
 
 type LabJob = {

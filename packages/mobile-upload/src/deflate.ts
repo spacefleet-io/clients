@@ -19,7 +19,6 @@ const joined = (parts: Uint8Array[], size: number): Uint8Array => {
  * whole byte without closing the stream, so the parts put end to end are one DEFLATE stream that every reader opens.
  */
 export const nativeDeflateCodec = {
-  ready: (): void => void native(),
   deflateRaw: async (bytes: Uint8Array): Promise<Uint8Array> => {
     const parts: Uint8Array[] = [];
     let size = 0;

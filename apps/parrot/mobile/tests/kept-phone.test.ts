@@ -30,11 +30,6 @@ const fake = vi.hoisted(() => ({
   removed: [] as string[][],
   /** More songs of album a1, with no file: the library lists them but none can play, so keeping never holds them. */
   unplayable: [] as string[],
-  /** Songs added to album a1 since the app opened, each with one file (`f-<id>`). */
-  added: [] as string[],
-  /** Songs deleted from the library since. */
-  deleted: [] as string[],
-  libraryChanged: (_version: number): void => undefined,
 }));
 
 vi.mock("@react-native-async-storage/async-storage", () => ({
@@ -86,21 +81,15 @@ vi.mock("../src/lib/library", async () => {
     createdAt: 1,
   });
   return {
-    onLibraryChanged: (listener: (version: number) => void) => {
-      fake.libraryChanged = listener;
-      return () => undefined;
-    },
     readKeepLibrary: async () =>
       keepLibraryFromRows({
         tracks: [
           { id: "t1", albumId: "a1" },
           { id: "t2", albumId: "a1" },
-          ...[...fake.unplayable, ...fake.added].map((id) => ({ id, albumId: "a1" })),
-        ].filter((track) => !fake.deleted.includes(track.id)),
+          ...fake.unplayable.map((id) => ({ id, albumId: "a1" })),
+        ],
         playlists: [{ id: "p1", trackIds: ["t2", ...fake.unplayable] }],
-        files: [file("f1", "t1"), file("f1flac", "t1", "audio/flac", true), file("f2", "t2"), ...fake.added.map((id) => file(`f-${id}`, id))].filter(
-          (row) => !fake.deleted.includes(row.trackId)
-        ),
+        files: [file("f1", "t1"), file("f1flac", "t1", "audio/flac", true), file("f2", "t2")],
       }),
     fileLayouts: async () =>
       new Map(
@@ -147,8 +136,6 @@ beforeEach(() => {
   fake.enqueued = [];
   fake.removed = [];
   fake.unplayable = [];
-  fake.added = [];
-  fake.deleted = [];
   fake.split.clear();
   fake.whole.clear();
   fake.sizeBytes = 1000;
@@ -440,71 +427,5 @@ describe("keeping songs on the phone", () => {
     expect(kept.getKeptStatus().entries).toEqual([]);
     expect(kept.keptSongs()).toEqual([]);
     expect(fake.items).toEqual([]);
-  });
-
-  describe("the library changes while the app is open", () => {
-    const opened = async () => {
-      const kept = await load();
-      await kept.startKeeping("token-1");
-      await kept.keptLibraryLoaded(5);
-      return kept;
-    };
-    const enqueuedIds = () => fake.enqueued.map((spec) => spec.id);
-
-    it("a song just added is saved at once, on mobile data and before the library is published", async () => {
-      const kept = await opened();
-      fake.added = ["t9"];
-      fake.libraryChanged(5);
-      await kept.keepItem("song", "t9", null);
-      await vi.waitFor(() => expect(enqueuedIds()).toEqual(["f-t9"]));
-      fake.libraryChanged(6);
-      await settled(kept);
-      log("added-song", { enqueued: enqueuedIds(), entries: kept.getKeptStatus().entries });
-      expect(enqueuedIds()).toEqual(["f-t9"]);
-      expect(kept.getKeptStatus().entries).toMatchObject([{ kind: "song", id: "t9", total: 1 }]);
-    });
-
-    it("the copies of a song just added are known to the question", async () => {
-      const kept = await opened();
-      expect(await kept.keepChoices("song", "t9")).toEqual([]);
-      fake.added = ["t9"];
-      fake.libraryChanged(5);
-      expect(await kept.keepChoices("song", "t9")).toHaveLength(1);
-    });
-
-    it("a song another device adds to a kept album downloads on Wi-Fi without a restart", async () => {
-      const kept = await opened();
-      await kept.keepItem("album", "a1", null);
-      await settled(kept);
-      fake.enqueued = [];
-      fake.network = "wifi";
-      fake.added = ["t9"];
-      fake.libraryChanged(6);
-      await vi.waitFor(() => expect(enqueuedIds()).toEqual(["f-t9"]));
-    });
-
-    it("a deleted song leaves the phone only once the server has the delete", async () => {
-      const kept = await opened();
-      await kept.keepItem("album", "a1", null);
-      await settled(kept);
-      fake.deleted = ["t2"];
-      fake.libraryChanged(5);
-      // Long enough for a run that should not happen to remove it.
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(fake.removed).toEqual([]);
-      fake.libraryChanged(6);
-      await vi.waitFor(() => expect(fake.removed).toEqual([["f2"]]));
-    });
-
-    it("a change that ends after sign-out keeps nothing", async () => {
-      const kept = await opened();
-      await kept.keepItem("song", "t2", null);
-      await settled(kept);
-      fake.libraryChanged(6);
-      await kept.clearKeeping();
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(fake.items).toEqual([]);
-      expect(await kept.keepChoices("song", "t1")).toEqual([]);
-    });
   });
 });

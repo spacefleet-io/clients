@@ -5,6 +5,7 @@ export {
   type AppId,
   type RuntimeErrorCode,
   type RuntimeCommandRequest,
+  type RuntimeErrorEnvelope,
   type RuntimeCommandResponse,
   type WsClientFrame,
   type RuntimeEventFrame,

@@ -84,7 +84,3 @@ export const picture = () => new Uint8Array(jpeg.encode({ width: 60, height: 90,
 export const LOCKED_EPUB = epub("Locked", {
   "META-INF/encryption.xml": strToU8(`<encryption xmlns:e="http://www.w3.org/2001/04/xmlenc#"><e:EncryptedData><e:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/><e:CipherData><e:CipherReference URI="a.xhtml"/></e:CipherData></e:EncryptedData></encryption>`),
 });
-
-/** A CBZ of `pages` pages; `info` is the inside of its ComicInfo file. */
-export const cbz = (info: string, pages = 1) =>
-  zipSync({ ...Object.fromEntries(Array.from({ length: pages }, (_, n) => [`${n + 1}.jpg`, picture()])), "ComicInfo.xml": strToU8(`<ComicInfo>${info}</ComicInfo>`) });

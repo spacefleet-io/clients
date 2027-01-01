@@ -1,4 +1,5 @@
 import type { RuntimeJobRecord } from "@space/runtime-jobs";
+import { buildRuntimeJobEventPayload } from "@space/runtime-jobs";
 import type { AppId, RuntimeCommandRequest, RuntimeCommandResponse } from "../../types";
 import {
   readResponseResult,
@@ -28,3 +29,10 @@ export const syncRuntimeJobsFromModuleEvent = (
 
   return [];
 };
+
+export const buildJobsMirrorPayload = (jobs: RuntimeJobRecord[]) =>
+  jobs.length > 0
+    ? {
+        jobs: jobs.map((job) => buildRuntimeJobEventPayload(job)),
+      }
+    : null;

@@ -45,7 +45,6 @@ export const BADGER_MAIN_ENTRY_ALLOWED_LOCAL_IMPORTS = new Set([
   "./sessionIpc",
   "./siblingSignIn",
   "./storageTraffic",
-  "./subtitleUpload",
   "./toolAccessIpc",
   "./uiStrings",
   "./updater",

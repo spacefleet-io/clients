@@ -2,8 +2,6 @@
  * @test-id DODO-CORE-READING-001
  * @level unit
  * @req DODO-LISTEN-01[dodo]
- * @req DODO-LIB-02[dodo]
- * @req DODO-LIB-13[dodo]
  * @req DODO-OFFL-01[dodo]
  * @req DODO-OFFL-04[dodo]
  * @req DODO-SYNC-01[dodo]
@@ -18,7 +16,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { type ComicPageList, dodoLibraryMigrationStatements, dodoOpStatements } from "@space/dodo-library-db-definition";
 import { pageListOps, type PageListRow, pageListRowsSql } from "../src/pageList";
-import { type BookChunkRow, bookChunksSql, bookFilesOf, type BookReadingOptions, createBookReading, finishedBooks } from "../src/reading";
+import { type BookChunkRow, bookChunksSql, bookFilesOf, type BookReadingOptions, createBookReading } from "../src/reading";
 
 const SIZE = 30;
 const library = () => {
@@ -173,23 +171,6 @@ test("a book opened at its own place, or alone, has no other version to match", 
 });
 
 // @req DODO-FMT-13[dodo]
-test("a book is read once its end is reached, for the profile that reads, and no longer when it is started again", async () => {
-  const { reading } = device({}, library(), { fileId: "text", fraction: 0.985 });
-  await reading.load();
-  const read = async () => [...finishedBooks(await reading.places())];
-  expect(await reading.places()).toMatchObject([{ bookId: "both", fraction: 0.985 }]);
-  expect(await read()).toEqual([]);
-  await reading.open("both");
-  reading.move({ cfi: "end", fraction: 0.99 });
-  expect(await read()).toEqual(["both"]);
-  reading.move({ cfi: "start", fraction: 0 });
-  expect(await read()).toEqual([]);
-  await reading.close();
-  const nobody = device({ profileId: () => null }).reading;
-  await nobody.load();
-  expect(await nobody.places()).toEqual([]);
-});
-
 test("a comic opens with the list of its pages, and any other book without one", async () => {
   const { reading } = device();
   await reading.load();

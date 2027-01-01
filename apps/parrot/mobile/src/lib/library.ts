@@ -15,13 +15,12 @@ import {
   getLibraryMeta,
   listStorageObjectsByApp,
 } from "@space/shared/api";
+import { nativeDeflateCodec } from "@space/mobile-upload/deflate";
 import { openSealedPieceStore, storeSealedPicture, storeSealedPiece } from "@space/mobile-upload/storage";
 import { parrotLibraryMigrationStatements } from "@space/parrot-library-db-definition/migrations";
 import { PARROT_OP_STREAM_VERSION, parseParrotTracklist, type ParrotLibraryOp, type ParrotListedTrack, type ParrotPhotoCredit } from "@space/parrot-library-db-definition/ops";
 import { createPhoneOpsSaver, type PhoneLibraryState } from "./saveEdits";
 import { phoneCoverCopies } from "./coverCopies";
-import { isAppleTv } from "./appleTv";
-import { libraryCodec } from "./libraryCodec";
 import { createPhoneFirstLibrary, phoneKeyCheckedPublishDeps, type PhoneLibraryPublisher } from "@space/mobile-shell/phone-app/library-claim";
 import * as sdk from "@space/sdk";
 import { API_BASE_URL } from "../config";
@@ -179,7 +178,7 @@ const copy = createPhoneLibraryCopy({
   upgradeStatements: parrotLibraryUpgradeStatements,
   sqlite: SQLite,
   files: RNFS,
-  codec: libraryCodec,
+  codec: nativeDeflateCodec,
   storage: AsyncStorage,
   onClosed: () => {
     coverKeys = null;
@@ -365,7 +364,7 @@ onActiveScopeChanged(libraryChanged);
 const publisher: PhoneLibraryPublisher = {
   app: "parrot",
   opStreamVersion: PARROT_OP_STREAM_VERSION,
-  codec: libraryCodec,
+  codec: nativeDeflateCodec,
   // Each part waits while a song waits for its first sound (PAR-PLAY-17), so a save in progress yields too.
   beforeChunk: () => phoneSongStartHold.whenFree("library_chunk"),
   log,
@@ -1066,17 +1065,14 @@ export const autoConvertOriginals = async (args: {
     reads: phoneChunkReads,
     whenFree: () => phoneSongStartHold.whenFree("convert_originals"),
     publish: (rebase) => publishSongOps({ what: "converting a song stored whole", signal: args.signal, rebase }),
-    // The Apple TV links no image resizer: a song whose cover must be saved stays whole for another device.
-    storeCover: isAppleTv()
-      ? undefined
-      : async (picture) => {
-          const copies = await phoneCoverCopies(picture.bytes);
-          if (!copies) return null;
-          return {
-            coverObjectKey: await storeSealedCopy(copies.large),
-            coverThumbObjectKey: copies.thumb ? await storeSealedCopy(copies.thumb) : null,
-          };
-        },
+    storeCover: async (picture) => {
+      const copies = await phoneCoverCopies(picture.bytes);
+      if (!copies) return null;
+      return {
+        coverObjectKey: await storeSealedCopy(copies.large),
+        coverThumbObjectKey: copies.thumb ? await storeSealedCopy(copies.thumb) : null,
+      };
+    },
     memory: {
       read: () => remembered,
       write: async (next) => {

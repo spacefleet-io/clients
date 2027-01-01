@@ -2,7 +2,6 @@
  * @test-id DODO-CORE-SHELF-001
  * @level unit
  * @req DODO-LIB-02[dodo]
- * @req DODO-LIB-13[dodo]
  * @req DODO-LIB-03[dodo]
  * @req DODO-LIB-11[dodo]
  * @why The volumes of a series stand together, in their order, behind one cover; books on their own stay on their own;
@@ -11,11 +10,11 @@
  */
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { dodoLibraryMigrationStatements, dodoOpStatements, type DodoLibraryOp } from "@space/dodo-library-db-definition";
+import { dodoLibraryMigrationStatements, dodoOpStatements } from "@space/dodo-library-db-definition";
 import { newBookOps } from "../src/bookOps";
 import { languageNameOf } from "../src/languageName";
-import { VERSION_CANDIDATES_SQL, versionChoices, versionQuestions } from "../src/versions";
-import { canMove, countBooks, DEFAULT_SHELF_SORT, filterShelf, findSeries, kindOfAuthor, kindsOf, markTwins, moveOps, nextVolume, NO_SHELF_FILTERS, parseShelfSort, SHELF_BOOKS_SQL, shelfBooksOf, shelfFilterChoices, shelfOf, shownKind, sortShelf, type BookWay, type ShelfBook, type ShelfBookRow, type ShelfItem } from "../src/shelf";
+import { VERSION_CANDIDATES_SQL } from "../src/versions";
+import { countBooks, DEFAULT_SHELF_SORT, filterShelf, NO_SHELF_FILTERS, parseShelfSort, markTwins, SHELF_BOOKS_SQL, shelfBooksOf, shelfFilterChoices, shelfOf, sortShelf, type ShelfBook, type ShelfBookRow, type ShelfItem } from "../src/shelf";
 
 const EMMA = { id: "se-emma", title: "Emma", sortTitle: "Emma" };
 
@@ -52,36 +51,6 @@ describe("DODO-CORE-SHELF-001 the shelf", () => {
     expect(new Set(items.map(({ id }) => id)).size).toBe(3);
   });
 
-  test("offers the types the library holds, and shows the picked one while it is there", () => {
-    const books = [book("Comic", { kind: "comic" }), book("Novel"), book("Comic 2", { kind: "comic" })];
-    expect(kindsOf(books)).toEqual(["book", "comic"]);
-    expect([shownKind(["book", "comic"], "comic"), shownKind(["comic"], "book"), shownKind(["book", "comic"], "manga"), shownKind([], "manga")]).toEqual(["comic", "comic", "book", "book"]);
-  });
-
-  test("an author opened from the search is shown among the type on screen, else among the first one that has their books", () => {
-    const books = [book("Novel"), book("Manga", { kind: "manga", authors: ["Emile Zola"] }), book("Comic", { kind: "comic", authors: ["Émile Zola"] })];
-    expect([kindOfAuthor(books, "Émile Zola", "comic"), kindOfAuthor(books, "Émile Zola", "book"), kindOfAuthor(books, "Nobody", "comic")]).toEqual(["comic", "manga", "comic"]);
-  });
-
-  // @req DODO-FMT-09[dodo]
-  test("moves every volume of a series, whose page then finds them under their new type", () => {
-    const volumes = [book("Vol 1", { series: EMMA, seriesPosition: 1, kind: "comic", format: "cbz" }), book("Vol 2", { series: EMMA, seriesPosition: 2, kind: "comic", format: "cbz" })];
-    const before = shelfOf(volumes)[0]!;
-    expect(moveOps(volumes, "manga")).toEqual(["Vol 1", "Vol 2"].map((id) => ({ type: "book.move", payload: { id, kind: "manga" } })));
-    const other = shelfOf([book("Else", { series: { ...EMMA, id: "se-emma-2" } })]);
-    const after = [...other, ...shelfOf(volumes.map((volume) => ({ ...volume, kind: "manga" as const })))];
-    expect(findSeries(after, before.id)?.books.map(({ title }) => title)).toEqual(["Vol 1", "Vol 2"]);
-    expect(findSeries(other, before.id)).toBeUndefined();
-    const split = shelfOf([book("Vol 1", { series: EMMA, kind: "manga" }), book("Vol 2", { series: EMMA, kind: "comic" })]);
-    expect(findSeries(split, before.id)?.books.map(({ title }) => title)).toEqual(["Vol 2"]);
-  });
-
-  // @req DODO-LIB-07[dodo]
-  test("does not offer to move an audiobook, nor a series that holds one", () => {
-    const heard = book("Heard", { recordingId: "r1" });
-    expect([canMove([book("Text")]), canMove([heard]), canMove([book("Text"), heard]), canMove([])]).toEqual([true, false, false, false]);
-  });
-
   test("puts a series behind one cover, in volume order, volumes without a number last", () => {
     const items = shelfOf([
       book("Vol 10", { series: EMMA, seriesPosition: 10 }),
@@ -96,46 +65,6 @@ describe("DODO-CORE-SHELF-001 the shelf", () => {
 
   test("shows a series with one volume as a series", () => {
     expect(names(shelfOf([book("Vol 1", { series: EMMA, seriesPosition: 1 })]))).toEqual(["[Vol 1]"]);
-  });
-
-  describe("the volume offered after another", () => {
-    const here = () => true;
-    const volume = (n: number | null, more: Partial<ShelfBook> = {}) => book(more.id ?? `v${n}`, { series: EMMA, seriesPosition: n, ...more });
-    const after = (books: ShelfBook[], id: string, way: BookWay = "text", isHere: (id: string) => boolean = here) => {
-      const next = nextVolume(books, id, way, isHere);
-      return next && `${next.book.id} ${next.way}`;
-    };
-
-    test("is the next one the user has, of the same type and in shelf order, and none after the last or for a book on its own", () => {
-      const books = [volume(4), volume(1), volume(2.5), volume(2, { id: "manga 2", kind: "manga" }), volume(null, { id: "extra" }), book("alone"), book("alone too")];
-      expect(["v1", "v2.5", "v4", "extra", "alone", "manga 2", "gone"].map((id) => after(books, id))).toEqual(["v2.5 text", "v4 text", "extra text", null, null, null, null]);
-    });
-
-    test("is never the same volume in another format, and keeps the format when the next one has both", () => {
-      const books = [volume(1, { id: "1 epub" }), volume(1, { id: "1 pdf", format: "pdf" }), volume(2, { id: "2 epub" }), volume(2, { id: "2 pdf", format: "pdf" })];
-      expect(["1 epub", "1 pdf"].map((id) => after(books, id))).toEqual(["2 epub text", "2 pdf text"]);
-      expect(after(books, "1 epub", "text", (id) => id !== "2 epub")).toBe("2 pdf text");
-    });
-
-    test("opens the way the last one was read, or the way it can", () => {
-      const both = volume(2, { recordingId: "rec2" });
-      const books = [volume(1, { recordingId: "rec1" }), both];
-      expect((["text", "aloud", "recording"] as const).map((way) => after(books, "v1", way))).toEqual(["v2 text", "v2 aloud", "v2 recording"]);
-      expect(after(books, "rec1", "recording")).toBe("v2 recording");
-      const only = (more: Partial<ShelfBook>, way: BookWay) => after([books[0]!, volume(2, more)], "v1", way);
-      expect(only({}, "recording")).toBe("v2 text");
-      expect(only({ format: null, recordingId: "v2" }, "text")).toBe("v2 recording");
-      expect(only({ format: null, recordingId: "v2" }, "aloud")).toBe("v2 recording");
-      expect(only({ format: "cbz" }, "aloud")).toBe("v2 text");
-      expect(only({ format: null }, "text")).toBeNull();
-    });
-
-    test("is not offered when it does not open here, rather than one further on", () => {
-      const books = [volume(1), volume(2, { recordingId: "rec2" }), volume(3)];
-      expect(after(books, "v1", "text", (id) => id === "rec2")).toBe("v2 recording");
-      expect(after(books, "v1", "recording", (id) => id === "v2")).toBe("v2 text");
-      expect(after(books, "v1", "text", (id) => id === "v3")).toBeNull();
-    });
   });
 
   test("sorts by title, author and newest, in both directions, a series by its own title and its newest volume", () => {
@@ -242,20 +171,4 @@ test("only books with the same title and an author in common say their format, a
 
 test("a language is shown by its name however the file writes it, and a damaged code not at all", () => {
   expect(["en-US", "EN", "eng", "fr_FR", "sF", "UND", "YG", null].map((code) => languageNameOf(code, "en"))).toEqual(["English", "English", "English", "French", null, null, null, null]);
-});
-
-// @req DODO-SYNC-01[dodo]
-test("a comic archive the user moved to Books is not taken for the text of an audiobook", () => {
-  const db = new Database(":memory:");
-  for (const sql of dodoLibraryMigrationStatements(0)) db.run(sql);
-  const info = { title: "Emma", sortTitle: null, authors: ["Jane Austen"], sortAuthor: "Austen, Jane", series: null, language: "en", publisher: null, publishedYear: null, isbn: null, description: null };
-  const file = { name: "emma.cbz", format: "cbz" as const, sizeBytes: 1, sha256: "ab", chapters: null, pageList: null, chunks: [] };
-  const apply = (ops: DodoLibraryOp[]) => ops.flatMap(dodoOpStatements).forEach(({ sql, params }) => db.query(sql).run(...params));
-  const shelf = () => shelfBooksOf(db.query<ShelfBookRow, []>(SHELF_BOOKS_SQL).all());
-  apply(newBookOps({ info, kind: "comic", file, audio: null, cover: null, now: 1, hasSeries: () => false }));
-  apply(moveOps(shelf(), "book"));
-  const heard = book("Emma", { id: "heard", authors: ["Jane Austen"], format: null, recordingId: "heard" });
-  expect(shelf()[0]!.kind).toBe("book");
-  expect(db.query(VERSION_CANDIDATES_SQL).all()).toEqual([]);
-  expect([versionQuestions([...shelf(), heard]), versionChoices(heard, [...shelf(), heard], "en")]).toEqual([[], []]);
 });

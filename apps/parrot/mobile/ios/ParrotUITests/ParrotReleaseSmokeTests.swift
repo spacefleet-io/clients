@@ -90,7 +90,8 @@ final class ParrotReleaseSmokeTests: XCTestCase {
     return false
   }
 
-  /// The key step's error line (mobile-shell's library key step): the first library could not be made. The app's log says why.
+  /// The key step's error line (mobile-shell's library key step): the first library claim was refused, e.g. an op stream
+  /// the API turns away (426 library_op_stream_update_required).
   private func keyError() -> String? {
     let error = byId("key-error")
     return error.exists ? error.label : nil
@@ -144,7 +145,7 @@ final class ParrotReleaseSmokeTests: XCTestCase {
     while Date() < deadline {
       if answerSystemAlert() { continue }
       if let error = keyError() {
-        fail("the first library could not be created: the key step shows \"\(error)\"")
+        fail("the first library could not be created: the key step shows \"\(error)\" (an op stream the API refuses shows here, e.g. 426 library_op_stream_update_required)")
       }
       if home.exists { break }
       // iOS offers to save a password for the stand-in's page; while its sheet shows, every tap waits for it.

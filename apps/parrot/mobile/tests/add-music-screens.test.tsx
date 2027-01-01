@@ -273,13 +273,12 @@ describe("the imports under way (PAR-UP-17)", () => {
   });
 
   it("@req UX-JOBS-03[parrot] an ended import says why songs failed, never the raw error, and sends them again", async () => {
-    const failed = (id: string) => ({ id, file: { name: `${id}.flac` }, error: "ENOENT /data/user/0/secret" });
+    const failed = (id: string) => ({ id, name: `${id}.flac`, error: "ENOENT /data/user/0/secret" });
     fake.batches = [batch({ ended: true, done: 1, setAside: [failed("a"), failed("b")] as unknown as AddMusicBatch["setAside"] })];
     await page();
     const shown = textOf(byId("add-music-import")[0]!);
     expect(shown).toContain('"n":2');
     expect(shown).not.toContain("ENOENT");
-    expect(shown).toContain("\na.flac\nb.flac");
     await press(byId("add-music-retry")[0]!);
     expect(account.retry).toHaveBeenCalledWith("b1");
   });

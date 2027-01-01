@@ -1311,6 +1311,7 @@ export default function FileIngestionDialog({
       }
     }
     return { slots, detailsPending: [...detailsPending] };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- listEpisodeGroups reads only its argument
   }, [editionAnswers, getMediaDetails, media, mergedGroups]);
   const editionSlots = editionSlotState.slots;
   const editionDetailsPendingCount = editionSlotState.detailsPending.length;

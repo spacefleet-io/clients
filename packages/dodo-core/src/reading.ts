@@ -15,7 +15,6 @@ import { pageListOf } from "./pageList";
 import {
   createReadingPlaces,
   type EditReadingRecords,
-  type LatestPlace,
   type ReadingPlace,
   type ReadingPlaces,
   type ReadingPlacesOptions,
@@ -32,9 +31,6 @@ const PIECES_AT_ONCE = 4;
 const SAVED_PIECES_AT_ONCE = 2;
 /** The share read from which a closed book counts as finished: the last page's share includes the page itself. */
 const FINISHED_AT = 0.99;
-const isFinished = (fraction: number): boolean => fraction >= FINISHED_AT;
-/** The ids of the books a profile has read (DODO-LIB-02): their place is at the end. Starting one again makes it unread. */
-export const finishedBooks = (places: readonly LatestPlace[]): ReadonlySet<string> => new Set(places.filter(({ fraction }) => isFinished(fraction)).map(({ bookId }) => bookId));
 
 /** What the reader opens today (DODO-FMT-01); a book in any other format is listed but does not open. */
 export const READER_FORMATS = ["epub", "pdf", "mobi", "azw3", "cbz", "cbr"] as const satisfies readonly BookFormat[];
@@ -155,8 +151,6 @@ export type BookReading = Pick<ReadingPlaces, "load" | "flush" | "writes" | "mov
   dropProfile: (profileId: string) => Promise<void>;
   /** The profiles with a place, a look or a mark in the library open here. */
   profileIds: () => Promise<string[]>;
-  /** How far the profile that reads is in each of their books; none while nobody is picked. */
-  places: () => Promise<LatestPlace[]>;
   /** The books that open without the server (DODO-OFFL-03), and those still to download. */
   kept: Pick<KeptBooks, "view" | "watch">;
   /** Saves books on this device by hand (DODO-OFFL-04). They download in turn, after the answer. */
@@ -214,7 +208,7 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
     opening = null;
     if (openBook) {
       openBook.wanted.stopped ??= new Error(why);
-      kept.closed(openBook.file.bookId, openBook.profileId, isFinished(openBook.fraction));
+      kept.closed(openBook.file.bookId, openBook.profileId, openBook.fraction >= FINISHED_AT);
     }
     openBook = null;
   };
@@ -441,9 +435,9 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
       const opened = await openAs("recording", bookId);
       return opened.ok ? { ok: true, file: opened.file, place: opened.place, kept: opened.kept, other: opened.other } : opened;
     },
-    read: async (offset, length, later) => {
+    read: async (offset, length) => {
       if (!openBook) throw new Error("no book is open");
-      return openBook.pieces.read(offset, length, later);
+      return openBook.pieces.read(offset, length);
     },
     readOther: async (offset, length) => {
       if (!openBook?.otherPieces) throw new Error("no other version is open");
@@ -485,11 +479,6 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
       await library.editRecords(({ positions, looks, marks, views }) =>
         [...positions, ...looks, ...marks, ...views].some((row) => row.profileId === profileId) ? [{ type: "profile_reading.clear", payload: { profileId } }] : [],
       );
-    },
-    places: async () => {
-      const { books, positions } = await library.records();
-      const profileId = options.profileId();
-      return profileId === null ? [] : places.latest({ profileId, books, positions });
     },
     profileIds: async () => {
       const { positions, looks, marks, views } = await library.records();

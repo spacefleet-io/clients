@@ -22,7 +22,7 @@
  * `tests/offline-estimator.test.ts`.
  */
 import type { MediaDetails } from "@/lib/libraryDb";
-import { QUALITY_ORDER, type QualityPreset } from "@space/ingest-core/quality";
+import { QUALITY_ORDER, type QualityPreset } from "../../../shared/quality";
 
 // ---------------------------------------------------------------------------
 // Scope discriminators — match the renderer's button targets. The runtime

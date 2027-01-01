@@ -13,9 +13,6 @@ import { readingMarkRowOf } from "./marks";
 /** A place in a book: the exact spot (an EPUB CFI), and how far through the book it is, from 0 to 1. */
 export type ReadingPlace = { cfi: string; fraction: number };
 
-/** How far a profile is in a book, and when it got there. */
-export type LatestPlace = { bookId: string; fraction: number; savedAt: number };
-
 /** A place not in the library yet. `base` is the `seq` of the library's place this device had seen when it moved on (0: none). */
 export type UnsentPosition = Omit<ReadingPositionRow, "seq"> & { base: number };
 
@@ -106,8 +103,6 @@ export type ReadingPlaces = {
   move: (place: ReadingPlace) => void;
   /** The book was closed: its place is sent. */
   close: () => Promise<void>;
-  /** How far the profile is in each of their books, with what this device has not sent. `positions` is every place in the library. */
-  latest: (profile: { profileId: string } & Pick<ReadingRecords, "books" | "positions">) => LatestPlace[];
   /** How the profile's books look. `stored` is the library's look for them. */
   look: (profile: { profileId: string; stored: ReadingLook | null }) => ReadingLook;
   setLook: (profileId: string, look: ReadingLook) => void;
@@ -343,19 +338,6 @@ export const createReadingPlaces = (options: ReadingPlacesOptions): ReadingPlace
     close: () => {
       reading = null;
       return flush("book closed");
-    },
-    latest: ({ profileId, books, positions }) => {
-      const userId = signedIn();
-      const rows = new Map(positions.filter((row) => row.profileId === profileId).map((row) => [row.bookId, row]));
-      for (const kept of state.unsent) {
-        if (kept.userId !== userId || kept.profileId !== profileId) continue;
-        const bookId = books.get(kept.bookId);
-        if (bookId === undefined) continue;
-        const { userId: _, ...save } = kept;
-        // As `adopt` does: this device has not seen the ebook's place.
-        rows.set(bookId, mergeReadingPosition(rows.get(bookId) ?? null, { ...save, bookId, base: bookId === kept.bookId ? kept.base : 0 }));
-      }
-      return [...rows.values()].map(({ bookId, fraction, savedAt }) => ({ bookId, fraction, savedAt }));
     },
     look: ({ profileId, stored }) => {
       const userId = signedIn();

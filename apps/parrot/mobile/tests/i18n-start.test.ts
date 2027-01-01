@@ -8,13 +8,10 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const PHONE = { width: 411, height: 891 };
-const TABLET = { width: 1080, height: 600 };
-const device = vi.hoisted(() => ({ locale: "fr_FR", saved: new Map<string, string>(), screen: { width: 411, height: 891 } }));
+const device = vi.hoisted(() => ({ locale: "fr_FR", saved: new Map<string, string>() }));
 
 vi.mock("react-native", () => ({
   Platform: { OS: "android" },
-  Dimensions: { get: () => device.screen },
   Settings: { get: () => undefined },
   I18nManager: { getConstants: () => ({ localeIdentifier: device.locale }) },
 }));
@@ -29,11 +26,7 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
 afterEach(() => {
   vi.resetModules();
   device.saved.clear();
-  device.screen = PHONE;
 });
-
-const keysOf = (texts: object, path = ""): string[] =>
-  Object.entries(texts).flatMap(([key, value]) => (typeof value === "string" ? [`${path}${key}`] : keysOf(value, `${path}${key}.`)));
 
 describe("Parrot phone start language", () => {
   it.each([
@@ -74,26 +67,5 @@ describe("Parrot phone start language", () => {
     console.info("[i18n-start] fr wrong key ->", translate("libraryKeyStep.wrongKey"));
     expect(translate("libraryKeyStep.wrongKey")).toContain("bibliothèque");
     expect(translate("libraryKeyStep.wrongKey")).not.toContain("médiathèque");
-  });
-});
-
-// @req UX-I18N-18[parrot]
-describe("the device's name in Parrot's own texts", () => {
-  it.each(["en", "fr", "nl", "de", "es"] as const)("on a tablet, no %s text calls it a phone", async (language) => {
-    device.locale = language;
-    device.screen = TABLET;
-    const { startI18n, PARROT_TRANSLATIONS } = await import("../src/lib/i18n");
-    const { translate } = await import("@space/mobile-shell/i18n");
-    await startI18n();
-    expect(keysOf(PARROT_TRANSLATIONS[language]).filter((key) => /phone|téléphone|telefoon|telefon|handy|teléfono/i.test(translate(key)))).toEqual([]);
-  });
-
-  it("says iPad where only Apple's devices show the text", async () => {
-    device.locale = "fr_FR";
-    device.screen = TABLET;
-    const { startI18n } = await import("../src/lib/i18n");
-    const { translate } = await import("@space/mobile-shell/i18n");
-    await startI18n();
-    expect(translate("shell.addMusic.sharedOne")).toBe("L’iPad partage un seul titre à la fois. Pour en ajouter plusieurs, passez par « Ajouter de la musique » dans Parrot.");
   });
 });

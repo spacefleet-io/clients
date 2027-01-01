@@ -30,7 +30,7 @@ import { TOOL_ACCESS_LIMITS } from "../src/core/toolAccess";
 vi.mock("@space/library-db-runtime/libraryDb", () => {
   const open = () => ({
     setSyncEnabled: () => undefined,
-    getSnapshotDelta: () => ({ media: [], playlists: [] }),
+    getSnapshot: () => ({ media: [], playlists: [] }),
     getVersion: () => 1,
     takeChangedMedia: () => ({ mediaIds: [], all: false }),
     close: () => undefined,

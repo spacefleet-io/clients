@@ -1,5 +1,5 @@
-// What the phone apps' texts take from the device: the start language (UX-I18N-01) and whether it is a tablet (UX-I18N-18).
-import { Dimensions, I18nManager, Platform, Settings } from "react-native";
+// The phone apps' start language (UX-I18N-01), shared by Badger phone/TV and Parrot.
+import { I18nManager, Platform, Settings } from "react-native";
 import { pickStartLanguage as pickAppStartLanguage } from "@space/shared/i18n";
 import { DEFAULT_MOBILE_UI_LANGUAGE, isMobileUiLanguage, type MobileUiLanguage } from "./index";
 
@@ -19,14 +19,6 @@ export const readDeviceLocale = (): string | null => {
   } catch {
     return null;
   }
-};
-
-/** An iPad, or an Android screen whose short side is 600 dp or more, Android's own line between phone and tablet. */
-export const isTablet = (): boolean => {
-  if (Platform.OS === "ios") return Platform.isPad;
-  if (Platform.isTV) return false;
-  const { width, height } = Dimensions.get("screen");
-  return Math.min(width, height) >= 600;
 };
 
 /**

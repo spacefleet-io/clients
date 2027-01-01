@@ -39,7 +39,7 @@ import {
 import { translate } from "@space/mobile-shell/i18n";
 import { scopeLogger } from "@space/mobile-shell/logger";
 import { followReportJob } from "@space/mobile-shell/report-job";
-import { fileForDownload, fileLayouts, onLibraryChanged, readKeepLibrary } from "./library";
+import { fileForDownload, fileLayouts, readKeepLibrary } from "./library";
 import { activeViewingScope, onActiveScopeChanged } from "./activeProfile";
 import { parrotOfflineTrackIds, type OfflineManageRow } from "@space/shared/offlineManage";
 import { isRecognisableStoredKey } from "@space/shared/storedNames";
@@ -63,13 +63,6 @@ export const EMPTY_KEPT_STATUS: KeptStatus = Object.freeze({ entries: [], songs:
 let keeping: Promise<ParrotKeeping> | null = null;
 let instance: ParrotKeeping | null = null;
 let library: KeepLibrary | null = null;
-/** The open library changed since `library` was read. */
-let outdated = false;
-let reading: Promise<void> | null = null;
-/** The newest server version the phone was made to match. */
-let matchedVersion = 0;
-/** Counts sign-outs: a read that ends after one belongs to the account that left. */
-let signOuts = 0;
 let token: string | null = null;
 let unsubscribeNative: (() => void) | null = null;
 let native: DownloadsState = EMPTY_DOWNLOADS_STATE;
@@ -223,57 +216,16 @@ export const startKeeping = async (authToken: string): Promise<void> => {
   await ready();
 };
 
-const readLibrary = async (): Promise<void> => {
-  const startedIn = signOuts;
-  outdated = false;
-  try {
-    const read = await readKeepLibrary();
-    if (startedIn === signOuts) library = read;
-  } catch (error) {
-    outdated = true;
-    throw error;
-  }
-};
-
-/** Resolves once `library` holds every change made so far to the open library. */
-const libraryUpToDate = async (): Promise<void> => {
-  while (reading || outdated) {
-    reading ??= readLibrary().finally(() => {
-      reading = null;
-    });
-    await reading;
-  }
-};
-
-/** Before the user keeps something: a song added a moment ago must be known. A failed read keeps the library read before. */
-const beforeKeeping = async (): Promise<ParrotKeeping> => {
-  const created = await ready();
-  await libraryUpToDate().catch((error: unknown) => log(`[kept] the library could not be read again: ${String(error)}`));
-  return created;
-};
-
-// Every change to the open library comes through here: music added on this phone, edits, another device's changes. A
-// change the server does not have yet only marks the copy read before as outdated: it can still be undone, and a song
-// deleted from the phone for it could not be fetched again offline. Once the version moves, the phone follows.
-onLibraryChanged((version) => {
-  if (!token) return;
-  outdated = true;
-  if (version <= matchedVersion) return;
-  keptLibraryLoaded(version).catch((error: unknown) => log(`[kept] could not follow library version ${version}: ${String(error)}`));
-});
-
 /**
- * A library was opened (or saved) at `version`: keeping reads it again and makes the phone match the kept list. A copy of a file
+ * A library was opened (or saved): keeping reads it again and makes the phone match the kept list. A copy of a file
  * converted to the split format since it was fetched leaves first, so the loop fetches the new pieces like any kept song
  * (on Wi-Fi; until then the song streams); one of a file only moved stays (`keptLayout`). Checked at every load, it
  * holds whoever converted the file and however the app was stopped in between. Failed downloads no kept item holds any
  * more are dropped from the engine too.
  */
-export const keptLibraryLoaded = async (version = matchedVersion): Promise<void> => {
-  matchedVersion = Math.max(matchedVersion, version);
-  outdated = true;
+export const keptLibraryLoaded = async (): Promise<void> => {
   const created = await ready();
-  await libraryUpToDate();
+  library = await readKeepLibrary();
   const converted = await staleCopies();
   if (converted.length) {
     log(`[kept] ${converted.length} kept file(s) converted to the split format since they were fetched, fetched again: ${converted.join(", ")}`);
@@ -293,7 +245,7 @@ export const keptFilesConverted = async (fileIds: string[]): Promise<void> => {
   await keptLibraryLoaded();
 };
 
-export const keepItem = async (kind: KeptKind, id: string, choice: string | null) => publish(await (await beforeKeeping()).keep(kind, keptId(kind, id), choice));
+export const keepItem = async (kind: KeptKind, id: string, choice: string | null) => publish(await (await ready()).keep(kind, keptId(kind, id), choice));
 
 export const unkeepItem = async (kind: KeptKind, id: string) => publish(await (await ready()).unkeep(kind, keptId(kind, id)));
 
@@ -357,7 +309,7 @@ export const removeKeptRow = async (row: OfflineManageRow) => {
 };
 
 /** The copies to ask about (PAR-OFFL-02); two or more is a real choice. */
-export const keepChoices = async (kind: KeptKind, id: string): Promise<KeepCopyChoice[]> => (await beforeKeeping()).choices(kind, keptId(kind, id));
+export const keepChoices = async (kind: KeptKind, id: string): Promise<KeepCopyChoice[]> => (await ready()).choices(kind, keptId(kind, id));
 
 /** The complete kept file of a song, when it is kept here; null otherwise (or before keeping started). */
 export const keptFileIdFor = (trackId: string): string | null => instance?.keptFileId(trackId) ?? null;
@@ -374,12 +326,9 @@ export const subscribeKept = (listener: () => void): (() => void) => {
 
 /** Sign-out: the kept list and every kept song leave the phone. */
 export const clearKeeping = async (): Promise<void> => {
-  token = null;
-  signOuts += 1;
   const created = await ready();
   await created.clear();
   library = null;
-  outdated = false;
-  matchedVersion = 0;
+  token = null;
   publish(EMPTY_KEPT_STATUS);
 };

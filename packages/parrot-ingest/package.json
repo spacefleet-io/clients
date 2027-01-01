@@ -25,7 +25,7 @@
     "@space/runtime-jobs": "workspace:*",
     "@space/runtime-jobs-engine": "workspace:*",
     "@space/shared": "workspace:*",
-    "music-metadata": "^13.12.0"
+    "music-metadata": "^13.11.0"
   },
   "devDependencies": {
     "@space/content-core": "workspace:*",
