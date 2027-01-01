@@ -1,7 +1,7 @@
 /** How a profile reads a series of comics, or a comic without one (DODO-LIB-07): only what it chose. */
 import { COMIC_DIRECTIONS, COMIC_LAYOUTS, type BookKind, type ComicView } from "@space/dodo-library-db-definition";
 
-export { COMIC_DIRECTIONS, COMIC_LAYOUTS, type ComicView };
+export { COMIC_DIRECTIONS, type ComicView };
 
 /** What a choice holds for: every book of a series that is shown under one type. `ownerId` is the series, or the book without one. */
 export type ComicShelf = { ownerId: string; kind: BookKind };

@@ -170,8 +170,6 @@ export type DodoLibraryOp =
   | { type: "book.separate"; payload: { id: string } }
   /** The recording `id` and the ebook `to` are two books: Dodo does not ask again. `book.join` takes it back. */
   | { type: "book.keep_apart"; payload: { id: string; to: string } }
-  /** What the book's file is written in, read again from it (DODO-FMT-14); no choice of the user's. */
-  | { type: "book.language"; payload: { id: string; language: string } }
   | {
       type: "book_file.upsert";
       payload: {
@@ -259,18 +257,6 @@ export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
           cover_thumb_object_key: b.coverThumbObjectKey,
           created_at: b.createdAt,
         }),
-        // A new volume (no file yet) goes where the user moved the rest of its series (DODO-LIB-12).
-        ...(b.kind === "book" || b.seriesId === null
-          ? []
-          : [
-              {
-                sql: `UPDATE books AS b SET picked_kind = (
-                    SELECT CASE WHEN COUNT(o.picked_kind) = COUNT(*) AND MIN(o.picked_kind) = MAX(o.picked_kind) THEN MIN(o.picked_kind) END
-                    FROM books o WHERE o.series_id = b.series_id AND o.kind = b.kind AND o.id <> b.id)
-                  WHERE b.id = ? AND b.picked_kind IS NULL AND NOT EXISTS (SELECT 1 FROM book_files f WHERE f.book_id = b.id)`,
-                params: [b.id],
-              },
-            ]),
       ];
     }
     case "book.delete": {
@@ -339,8 +325,6 @@ export const dodoOpStatements = (op: DodoLibraryOp): DodoSqlStatement[] => {
         },
       ];
     }
-    case "book.language":
-      return [{ sql: "UPDATE books SET language = ? WHERE id = ?", params: [op.payload.language, op.payload.id] }];
     case "book_file.upsert": {
       const { file: f, chunks, audio, pageList } = op.payload;
       return [

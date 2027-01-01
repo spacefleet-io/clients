@@ -1,6 +1,6 @@
 import * as sdk from "@space/sdk";
 import { ApiError, apiErrorFromResponse, createSpaceClient, unwrap, type ApiErrorPayload } from "@space/sdk";
-import { createUserStorageTunnelClient, type StorageDownloadSession, type StorageResealCopy, type StorageTunnelPurpose, type TunnelUploadSource } from "./storageTunnel";
+import { createUserStorageTunnelClient, type StorageResealCopy, type StorageTunnelPurpose, type TunnelUploadSource } from "./storageTunnel";
 import type { StorageObjectCounting } from "./storageCounting";
 import { DEFAULT_SPACE_APP_ID, SPACE_APP_HEADER, type SpaceAppId } from "./appScope";
 import { clientIdentityHeaders } from "./appVersion";
@@ -346,10 +346,6 @@ export type AccountStorageSummary = {
 
 export const getAccountStorage = (token: string): Promise<AccountStorageSummary> =>
   unwrap(sdk.getAccountStorage(scoped(token)));
-
-/** The room left in the account before its limit, what uploads under way reserved counted as taken; null = no limit. */
-export const accountFreeBytes = ({ limitBytes, usedBytes, reservedBytes }: AccountStorageSummary): number | null =>
-  limitBytes == null ? null : Math.max(0, limitBytes - usedBytes - reservedBytes);
 
 export type UpdateSubscriptionOptions = {
   addonCount?: number;
@@ -923,11 +919,6 @@ export type LibraryMeta = {
    * Badger: store whole, convert nothing.
    */
   splitOriginals?: boolean;
-  /**
-   * Parrot only: whether this account's apps move the music stored under recognisable names to neutral ones
-   * (PRIV-SRV-07, `PARROT_MOVE_STORED_NAMES` on the API, nobody unless set). Absent from older servers: move nothing.
-   */
-  moveStoredNames?: boolean;
 };
 
 /**
@@ -1406,12 +1397,6 @@ export const downloadStorageObjectViaTunnel = (
     profileId?: string | null;
   }
 ) => getStorageTunnelClient().downloadObject(token, objectKey, options);
-
-/** One reused download session for many objects of one media (STOR-REUSE-02); `objectKey` names the media. */
-export const openStorageDownloadSession = (
-  token: string,
-  session: { objectKey: string; purpose?: StorageTunnelPurpose; profileId?: string | null; clientType?: string; clientVersion?: string }
-): StorageDownloadSession => getStorageTunnelClient().createDownloadSession(token, session);
 
 /** A media reseal run's progress (STOR-RESEAL-02): totals, done, kept, and one page of the objects still waiting. */
 export type MediaResealProgress = sdk.GetMediaResealRunResponses[200];

@@ -84,16 +84,6 @@ describe("Dodo library ops", () => {
     expect(lists()).toEqual([]);
   });
 
-  // @req DODO-FMT-14[dodo]
-  it("corrects a book's language and nothing else of it", () => {
-    const { db, apply } = library();
-    const books = () => db.query<Record<string, unknown>, []>("SELECT * FROM books ORDER BY id").all();
-    apply(book("b1"), book("b2"));
-    const [first, second] = books();
-    apply({ type: "book.language", payload: { id: "b1", language: "en" } });
-    expect(books()).toEqual([{ ...first, language: "en" }, second!]);
-  });
-
   it("replaces every piece of a file sealed again with fewer pieces", () => {
     const { apply, ids } = library();
     apply(book("b1"), file("f1", "b1", ["k0", "k1", "k2"]), file("f1", "b1", ["n0"]));
@@ -182,21 +172,6 @@ describe("Dodo library ops", () => {
     expect(shown()).toEqual({ kind: "comic" });
     apply({ type: "book.move", payload: { id: "b1", kind: "manga" } }, book("b1", { kind: "comic", title: "Renamed" }));
     expect(shown()).toEqual({ kind: "manga" });
-  });
-
-  // @req DODO-LIB-12[dodo]
-  it("puts a new volume where the user moved the rest of its series, and leaves alone those already there", () => {
-    const { db, apply } = library();
-    const shown = () => Object.fromEntries(db.query(`SELECT b.id, ${SHOWN_KIND_SQL} FROM books b`).values());
-    const volume = (id: string, kind: "book" | "manga" | "comic" = "comic") => [book(id, { kind, seriesId: "s1" }), file(`f-${id}`, id, [`k-${id}`])];
-    const move = (id: string, kind: "manga" | "comic"): DodoLibraryOp => ({ type: "book.move", payload: { id, kind } });
-    apply(series, ...volume("v1"), ...volume("v2"), move("v1", "manga"), ...volume("v3"));
-    // Only one of the two was moved: that says nothing of the series.
-    expect(shown()).toEqual({ v1: "manga", v2: "comic", v3: "comic" });
-    apply(move("v2", "manga"), move("v3", "manga"), ...volume("v4"), ...volume("novel", "book"));
-    expect(shown()).toEqual({ v1: "manga", v2: "manga", v3: "manga", v4: "manga", novel: "book" });
-    apply(move("v4", "comic"), ...volume("v4"), ...volume("v1"), ...volume("v5"));
-    expect(shown()).toEqual({ v1: "manga", v2: "manga", v3: "manga", v4: "comic", v5: "comic", novel: "book" });
   });
 
   // @req DODO-LIB-07[dodo]

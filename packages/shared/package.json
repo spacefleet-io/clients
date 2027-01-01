@@ -31,7 +31,6 @@
     "./accountLanguage": "./src/accountLanguage.ts",
     "./api": "./src/api.ts",
     "./retryAfter": "./src/retryAfter.ts",
-    "./downloadLanes": "./src/downloadLanes.ts",
     "./retry": "./src/retry.ts",
     "./storedNames": "./src/storedNames.ts",
     "./uploadErrors": "./src/uploadErrors.ts",

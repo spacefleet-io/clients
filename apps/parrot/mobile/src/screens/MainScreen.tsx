@@ -123,8 +123,9 @@ export const MainScreen = ({ navigation }: NativeStackScreenProps<RootStack, "Ma
         </MobileTabPager>
       </View>
       <NowPlayingBar onOpen={() => navigation.navigate("Player")} />
-      {/* In the layout flow, not over the lists: the mini player sits on top of it. ACCT-UNPAID-05, UX-NOTICE-08: the
-          unpaid sign sits on its top edge (the screen layout leaves its floating one out on the tab pages). */}
+      {/* In the layout flow, not over the lists: the mini player sits on top of it. The app's safe area already keeps it
+          above Android's navigation bar. ACCT-UNPAID-05, UX-NOTICE-08: the unpaid sign sits on its top edge (the
+          screen layout leaves its floating one out on the tab pages). */}
       <MobileTabBar
         tabs={tabs}
         activeTab={tab}
@@ -147,5 +148,5 @@ export const MainScreen = ({ navigation }: NativeStackScreenProps<RootStack, "Ma
 
 const styles = StyleSheet.create({
   content: { flex: 1 },
-  tabBar: { position: "relative" },
+  tabBar: { position: "relative", paddingBottom: 10 },
 });

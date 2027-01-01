@@ -14,7 +14,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { ParrotLibraryFilters } from "@space/parrot-core";
 
 vi.mock("react-native", () => ({ StyleSheet: { create: <T,>(styles: T) => styles }, Text: "Text", TextInput: "TextInput", View: "View" }));
-vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ i18n: { language: "en" }, t: (key: string) => key }) }));
+vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@space/mobile-shell/library-row", () => ({
   MobileLibraryFilterPicker: "Picker",
   MobileLibraryPills: "Pills",

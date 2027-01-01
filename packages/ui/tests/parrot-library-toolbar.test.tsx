@@ -42,7 +42,6 @@ function Page({ start = "albums" }: { start?: ParrotLibraryTab }) {
         tab={tab}
         onTab={setTab}
         counts={[{ n: shown.shownCount, text: `${shown.shownCount} shown` }]}
-        language="en"
         prefs={shown.prefs}
         onPrefs={shown.setPrefs}
         genres={shown.genres}
@@ -247,7 +246,6 @@ describe("ParrotLibraryToolbar (PAR-LIB-06)", () => {
         tab="albums"
         onTab={() => undefined}
         counts={[]}
-        language="en"
         prefs={{ sort: "recent", filters: { genre: "Jazz" } }}
         onPrefs={(next) => {
           picked = next;
@@ -277,7 +275,6 @@ describe("ParrotLibraryToolbar (PAR-LIB-06)", () => {
           tab="artists"
           onTab={() => undefined}
           counts={[]}
-          language="en"
           prefs={{ sort: "name", filters } as ParrotLibraryTabPrefs}
           onPrefs={() => undefined}
           genres={[]}

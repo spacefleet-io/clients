@@ -149,7 +149,7 @@ export const PlayerScreen = () => {
   return (
     <Animated.View style={{ flex: 1, transform: [{ translateY: drag }] }}>
     <ParrotSky tint={PLAYER_TINT}>
-      <View style={[styles.screen, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom + spacing.md }]}>
+      <View style={[styles.screen, { paddingTop: insets.top + spacing.sm }]}>
         <GestureDetector gesture={headerPan}>
         <View style={styles.header}>
           <MobileIconButton testID="player-close" label={t("parrot.player.close")} onPress={() => navigation.goBack()}>
@@ -361,7 +361,7 @@ const PlayerSheet = ({
 };
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, paddingHorizontal: spacing.xl, gap: spacing.lg, justifyContent: "space-between" },
+  screen: { flex: 1, paddingHorizontal: spacing.xl, paddingBottom: spacing.md, gap: spacing.lg, justifyContent: "space-between" },
   header: { flexDirection: "row", alignItems: "center", marginHorizontal: -spacing.md },
   headerText: { flex: 1, alignItems: "center" },
   headerKicker: { color: colors.textMuted, fontSize: 11, fontWeight: "700", letterSpacing: 1.5 },

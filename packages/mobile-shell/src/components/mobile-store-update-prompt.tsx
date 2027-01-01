@@ -3,9 +3,9 @@
  * came from the App Store or Google Play, mounted once at each app's root. Update opens the store's page of the app,
  * which does the updating; the app never installs anything here (a hand-installed APK has its own updater, REL-UPD-06).
  *
- * It asks our API which version the store has at launch, every 15 minutes while active, and on return to the
- * foreground 15 minutes or more after the last check. "Later" (and Android's back) holds the question for a day. It
- * never opens over playback, nor when the update-required screen already stands (REL-CD-29).
+ * It asks our API which version the store has at launch, then on return to the foreground a day or more after the last
+ * check. "Later" (and Android's back) holds the question for a day. It never opens over playback, nor when the
+ * update-required screen already stands (REL-CD-29).
  */
 import React, { useEffect, useRef, useState } from "react";
 import { AppState, BackHandler, Modal, Platform, StyleSheet, TVFocusGuideView, Text, View } from "react-native";
@@ -25,8 +25,6 @@ import { MobileRenderBoundary } from "./mobile-render-boundary";
 
 const log = scopeLogger("store-update");
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** REL-UPD-09: minimum gap and periodic interval between automatic store-version checks. */
-export const STORE_UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 /** When "Later" was last pressed (ms), per app. */
 export const storeUpdateHeldKey = (app: AndroidApp) => `sf_store_update_held_${app}`;
 
@@ -84,7 +82,7 @@ export const MobileStoreUpdatePrompt = ({ app, isPlaying }: MobileStoreUpdatePro
     let lastCheckAt: number | null = null;
     const check = async () => {
       const now = Date.now();
-      if (checking || (lastCheckAt !== null && now - lastCheckAt >= 0 && now - lastCheckAt < STORE_UPDATE_CHECK_INTERVAL_MS)) return;
+      if (checking || (lastCheckAt !== null && now - lastCheckAt >= 0 && now - lastCheckAt < DAY_MS)) return;
       checking = true;
       try {
         if (await isHeld(app)) return;
@@ -110,12 +108,8 @@ export const MobileStoreUpdatePrompt = ({ app, isPlaying }: MobileStoreUpdatePro
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") void check();
     });
-    const timer = setInterval(() => {
-      if (AppState.currentState === undefined || AppState.currentState === "active") void check();
-    }, STORE_UPDATE_CHECK_INTERVAL_MS);
     return () => {
       active = false;
-      clearInterval(timer);
       subscription.remove();
     };
   }, [app, isPlaying]);

@@ -57,16 +57,14 @@ export type DeflateCodec = {
 
 /** Raw DEFLATE that may answer later: a phone compresses its whole library in native code, off the JavaScript thread. */
 export type LaterDeflateCodec = {
-  /** Throws when this device cannot run the codec (its native code is not in the app), so that never reads as a damaged library. */
-  ready?(): void;
   /** Compress at `COMPRESSION_LEVEL`. */
   deflateRaw(bytes: Uint8Array): Uint8Array | Promise<Uint8Array>;
   inflateRaw(bytes: Uint8Array): Uint8Array | Promise<Uint8Array>;
 };
 
 export class CompressedFrameError extends Error {
-  constructor(code: string, options?: ErrorOptions) {
-    super(code, options);
+  constructor(code: string) {
+    super(code);
     this.name = "CompressedFrameError";
   }
 }
@@ -110,8 +108,8 @@ export const decodeCompressedFrame = (bytes: Uint8Array, codec: DeflateCodec): U
   const deflated = deflatedOf(bytes);
   try {
     return codec.inflateRaw(deflated);
-  } catch (cause) {
-    throw new CompressedFrameError("corrupt_compressed_frame", { cause });
+  } catch {
+    throw new CompressedFrameError("corrupt_compressed_frame");
   }
 };
 
@@ -119,10 +117,9 @@ export const decodeCompressedFrame = (bytes: Uint8Array, codec: DeflateCodec): U
 export const decodeCompressedFrameLater = async (bytes: Uint8Array, codec: LaterDeflateCodec): Promise<Uint8Array> => {
   if (!isCompressedFrame(bytes)) return bytes;
   const deflated = deflatedOf(bytes);
-  codec.ready?.();
   try {
     return await codec.inflateRaw(deflated);
-  } catch (cause) {
-    throw new CompressedFrameError("corrupt_compressed_frame", { cause });
+  } catch {
+    throw new CompressedFrameError("corrupt_compressed_frame");
   }
 };

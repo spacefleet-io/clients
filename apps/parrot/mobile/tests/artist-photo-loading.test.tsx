@@ -80,7 +80,7 @@ vi.mock("../src/screens/kept", () => ({ useKept: () => ({ entry: () => undefined
 vi.mock("../src/screens/art", () => ({ ParrotArt: "ParrotArt" }));
 vi.mock("../src/screens/ui", () => ({ ErrorText: "ErrorText" }));
 vi.mock("../src/screens/sky", () => ({ ParrotSky: "ParrotSky" }));
-vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", PAGE_BACK_ROW: 60, usePageTop: () => 120, usePageBottom: () => 0 }));
+vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", PAGE_BACK_ROW: 60, usePageTop: () => 120 }));
 vi.mock("../src/screens/SongListRow", () => ({ SongListRow: "SongListRow" }));
 // The Songs tab's Sort sheet pulls in the bottom sheet's gesture handler, which this react-native mock lacks.
 vi.mock("../src/screens/SongSortSheet", () => ({

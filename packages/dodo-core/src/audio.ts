@@ -4,7 +4,7 @@
  */
 import { inBlocks, readAudioTags, selectCover, TrackType, type FileSource, type IAudioMetadata } from "@space/library-import/audioFile";
 import { contentSetHash } from "@space/shared/contentId";
-import { cleanName, descriptionOf, isbnOf, LANGUAGE_CODES, LockedBookError, sortName, spacedName, titleOfFile, type BookInfo, type BookLock } from "./bookInfo";
+import { cleanName, isbnOf, LANGUAGE_CODES, LockedBookError, MAX_DESCRIPTION_CHARS, plainText, sortName, spacedName, titleOfFile, type BookInfo, type BookLock } from "./bookInfo";
 import { withinCaps } from "./cover";
 import { MIME } from "./recordingFiles";
 
@@ -188,7 +188,7 @@ const detailsOf = (metadata: IAudioMetadata, name: string): Pick<AudioPart, "alb
       publisher: cleanName(common.labels?.[0] ?? common.publishers?.[0] ?? "") || null,
       publishedYear: common.year || null,
       isbn: isbnOf(other.get("isbn") ?? ""),
-      description: descriptionOf(description),
+      description: plainText(description.slice(0, MAX_DESCRIPTION_CHARS)) || null,
     },
   };
 };

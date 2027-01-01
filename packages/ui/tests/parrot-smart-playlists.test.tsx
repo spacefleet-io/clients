@@ -99,7 +99,6 @@ function App({ saves }: { saves: ParrotPlaylistEdit[][] }) {
         tab="songs"
         onTab={() => undefined}
         counts={[]}
-        language="en"
         prefs={shown.prefs}
         onPrefs={shown.setPrefs}
         genres={shown.genres}

@@ -4,7 +4,7 @@
  * it imports, and what one card shows of its own.
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { formatCount, formatLocalizedStorage } from "@space/shared/format";
+import { formatLocalizedStorage } from "@space/shared/format";
 import type { ClientUiLanguage } from "@space/shared/i18n";
 import { IMPORT_FAILURE_REASONS, importFailureReason, type ImportFailureReason } from "@space/shared/importFailure";
 import { useAppBusyMark } from "@space/ui/app-busy-mark";
@@ -126,9 +126,9 @@ function useImportRetry(job: ImportJob, actions: ImportJobActions) {
 /** What an ended import added, found already there and could not import, each count in its own plural form. */
 export const importCountsText = (t: ImportJobTranslate, language: ClientUiLanguage, status: ImportStatus): string =>
   [
-    t(`jobs.counts.added.${pluralForm(language, status.imported)}`, { n: formatCount(status.imported, language) }),
-    t(`jobs.counts.skipped.${pluralForm(language, status.skipped)}`, { n: formatCount(status.skipped, language) }),
-    t(`jobs.counts.failed.${pluralForm(language, status.failed)}`, { n: formatCount(status.failed, language) }),
+    t(`jobs.counts.added.${pluralForm(language, status.imported)}`, { n: status.imported }),
+    t(`jobs.counts.skipped.${pluralForm(language, status.skipped)}`, { n: status.skipped }),
+    t(`jobs.counts.failed.${pluralForm(language, status.failed)}`, { n: status.failed }),
   ].join(" · ");
 
 /** The import's first source, then "and 2 more" for the others. */
@@ -143,28 +143,21 @@ export function importLine(t: ImportJobTranslate, language: ClientUiLanguage, st
       return null;
     case "scanning":
       return status.total > 0
-        ? t(`import.scanningCount.${pluralForm(language, status.total)}`, {
-            done: formatCount(status.done, language),
-            total: formatCount(status.total, language),
-          })
+        ? t(`import.scanningCount.${pluralForm(language, status.total)}`, { done: status.done, total: status.total })
         : t("import.scanning");
     case "review":
       return t("import.review.ready");
     case "uploading":
       return t("import.uploading", {
-        done: formatCount(status.done, language),
-        total: formatCount(status.total, language),
+        done: status.done,
+        total: status.total,
         doneSize: formatLocalizedStorage(status.bytesDone, language),
         totalSize: formatLocalizedStorage(status.bytesTotal, language),
       });
     case "publishing":
       return t("import.publishing");
     case "done":
-      return t("import.done", {
-        imported: formatCount(status.imported, language),
-        skipped: formatCount(status.skipped, language),
-        failed: formatCount(status.failed, language),
-      });
+      return t("import.done", { imported: status.imported, skipped: status.skipped, failed: status.failed });
     case "failed":
       return t(importErrorPart(status.error ?? "").key);
     case "cancelled":

@@ -1,5 +1,5 @@
-// The edges of a pushed page: no navigator header, the page's own sky running up behind the status bar and down under
-// the phone's home bar, and a round back button floating over it (UX-SKY-04).
+// The top of a pushed page: no navigator header, the page's own sky running up behind the status bar, and a round back
+// button floating over it (UX-SKY-04).
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -14,9 +14,6 @@ export const PAGE_BACK_ROW = MOBILE_ICON_BUTTON_SIZE + GAP * 2;
 
 /** Where a pushed page's content starts: under the status bar and the floating back button. */
 export const usePageTop = () => useSafeAreaInsets().top + PAGE_BACK_ROW;
-
-/** The room a page leaves under its last content: the sky runs on to the screen's edge, under the phone's home bar. */
-export const usePageBottom = () => useSafeAreaInsets().bottom;
 
 /**
  * The shared icon button (UX-PHONE-13, 48 dp like every phone icon button), round like the player's controls and dark

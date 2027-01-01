@@ -219,7 +219,7 @@ vi.mock("../src/screens/kept", () => ({
   useOfflineReach: () => null,
   KeptLine: () => null,
 }));
-vi.mock("../src/screens/pageBack", () => ({ PageBackButton: () => null, usePageTop: () => 100, usePageBottom: () => 0 }));
+vi.mock("../src/screens/pageBack", () => ({ PageBackButton: () => null, usePageTop: () => 100 }));
 vi.mock("../src/screens/sky", async () => {
   const react = await vi.importActual<typeof import("react")>("react");
   return { ParrotSky: ({ children }: { children?: React.ReactNode }) => react.createElement("Sky", {}, children) };

@@ -6,16 +6,15 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { PairDeviceScreen as SharedPairDeviceScreen } from "@space/mobile-shell/pairing-approve/PairDeviceScreen";
 import { createParrotPairingDeps } from "../lib/pairingApprove";
 import { useSignedIn } from "../state/session";
-import { PageBackButton, usePageBottom, usePageTop } from "./pageBack";
+import { PageBackButton, usePageTop } from "./pageBack";
 import type { RootStack } from "./routes";
 
 export const PairDeviceScreen = ({ navigation, route }: NativeStackScreenProps<RootStack, "PairDevice">) => {
   const { token, libraryKey } = useSignedIn();
   const deps = useMemo(() => createParrotPairingDeps(async () => libraryKey), [libraryKey]);
   const top = usePageTop();
-  const bottom = usePageBottom();
   return (
-    <View style={{ flex: 1, paddingTop: top, paddingBottom: bottom }}>
+    <View style={{ flex: 1, paddingTop: top }}>
       <SharedPairDeviceScreen
         // A second link while this screen is open starts over with its code.
         key={route.params?.code ?? "manual"}

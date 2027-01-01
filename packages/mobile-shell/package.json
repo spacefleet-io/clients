@@ -192,7 +192,7 @@
     "fflate": "^0.8.4",
     "i18next": "^27.2.17",
     "react-i18next": "^18.0.5",
-    "lucide-react-native": "^1.98.0",
+    "lucide-react-native": "^1.97.0",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {

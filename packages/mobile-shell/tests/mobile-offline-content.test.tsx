@@ -50,7 +50,6 @@ vi.mock("react-native", async () => {
     StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 },
   };
 });
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 59, left: 0, right: 0, bottom: 34 }) }));
 vi.mock("lucide-react-native", () => ({ ArrowLeft: "ArrowLeft", ChevronDown: "ChevronDown", ChevronRight: "ChevronRight", Trash2: "Trash2" }));
 vi.mock("../src/theme", () => ({
   useMobileShellTheme: () => ({

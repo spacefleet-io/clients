@@ -8,8 +8,7 @@
  */
 import { createHash, createHmac, hkdfSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildMediaObjectKey } from "../src/storagePlacement";
-import { convertedNames, isRecognisableStoredKey, storedFileNames } from "../src/storedNames";
+import { convertedNames, storedFileNames } from "../src/storedNames";
 import vectors from "../test-vectors/stored-names.json";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -39,17 +38,7 @@ describe("stored names", () => {
       const names = convertedNames(attempt);
       expect({ pieces: pieces.map((_, idx) => names.piece(idx)), tags: names.tags }).toEqual({ pieces, tags });
       expect(uuidOf(attempt, ["piece", "0"])).toBe(pieces[0]);
-      expect(names.placementId).toBe(uuidOf(attempt, ["placement"]));
     }
-  });
-
-  it("only Parrot's names made from the file's own hash count as recognisable", () => {
-    const old = `parrot-${createHash("sha256").update(`user-1:${hash}`).digest("hex").slice(0, 32)}`;
-    expect(isRecognisableStoredKey(buildMediaObjectKey(old, "tf-1/chunk-00000"))).toBe(true);
-    expect(isRecognisableStoredKey(buildMediaObjectKey(old, "tf-1/tags"))).toBe(true);
-    const names = [storedFileNames({ libraryKey: keyA, appId: "parrot", fileHash: hash }), { ...convertedNames("one"), piece: (_: string, idx: number) => convertedNames("one").piece(idx) }];
-    for (const { placementId, piece } of names) expect(isRecognisableStoredKey(buildMediaObjectKey(placementId, piece("whole", 0)))).toBe(false);
-    expect(isRecognisableStoredKey("library/parrot-cover")).toBe(false);
   });
 
   it("differ for another account, app, file, form or piece, and all look alike", () => {

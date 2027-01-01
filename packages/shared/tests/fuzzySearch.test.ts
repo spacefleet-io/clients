@@ -178,22 +178,6 @@ describe("the phone search's index and groups (UX-PHONE-12)", () => {
     }
   });
 
-  // @req UX-SEARCH-02[badger-desktop,badger-web-player,parrot,parrot-web-player,dodo]
-  it("finds a number whether or not either side writes zeros in front", () => {
-    const titles = ["Claymore 5", "Claymore 15", "Claymore 50", "Casino Royale 007", "Casino Royale 7"];
-    const index = createFuzzyIndex(titles, (title) => [title]);
-    const order = (query: string) => {
-      const hits = index.search(query);
-      for (const { item, score } of hits) expect(score).toBe(fuzzyScore(query, item));
-      return hits.map(({ item }) => item);
-    };
-    expect(order("claymore 05")).toEqual(["Claymore 5"]);
-    expect(order("claymore 5")[0]).toBe("Claymore 5");
-    expect(order("royale 007")).toEqual(["Casino Royale 007", "Casino Royale 7"]);
-    expect(order("royale 7")).toEqual(["Casino Royale 7", "Casino Royale 007"]);
-    expect(order("royale 00")).toEqual(["Casino Royale 007"]);
-  });
-
   // @req UX-PHONE-12[badger-mobile,parrot]
   it("has its words in the five languages for every app, the button named as the desktop palette", () => {
     for (const language of ["en", "fr", "nl", "de", "es", "pt-BR", undefined]) {

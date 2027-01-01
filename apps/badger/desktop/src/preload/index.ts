@@ -149,8 +149,6 @@ type MediaProbeSummary = {
   subtitles: { count: number; languages: string[] };
   chapters: { count: number };
   durationSeconds: number | null;
-  /** Container metadata title (`format.tags.title`), null when absent. */
-  title: string | null;
   audioTracks: Array<{ index: number; language: string; label: string; codec: string | null; channels: number | null }>;
   subtitleTracks: Array<{ index: number; language: string; label: string; codec: string | null }>;
 };
@@ -174,20 +172,6 @@ const probeMedia = async (filePath: string): Promise<MediaProbeSummary> => {
   const audioStreams = streams.filter((stream) => stream.codec_type === "audio");
   const subtitleStreams = streams.filter((stream) => stream.codec_type === "subtitle");
   const chapters = (result.data as { chapters?: unknown[] }).chapters;
-  const format =
-    result.data && typeof result.data === "object" && "format" in result.data && result.data.format && typeof result.data.format === "object"
-      ? result.data.format
-      : null;
-  const formatTags = format && "tags" in format && format.tags && typeof format.tags === "object" ? format.tags : null;
-  let containerTitle: string | null = null;
-  if (formatTags) {
-    for (const [key, value] of Object.entries(formatTags)) {
-      if (key.toLowerCase() === "title" && typeof value === "string" && value.trim()) {
-        containerTitle = value.trim();
-        break;
-      }
-    }
-  }
   const toLanguages = (items: Array<{ language?: string | null }>) =>
     Array.from(new Set(items.map((item) => passthroughLanguageCode(item.language))));
   const toLabel = (stream: { title?: string | null }, fallback: string) =>
@@ -211,7 +195,6 @@ const probeMedia = async (filePath: string): Promise<MediaProbeSummary> => {
     subtitles: { count: subtitleStreams.length, languages: toLanguages(subtitleStreams) },
     chapters: { count: Array.isArray(chapters) ? chapters.length : 0 },
     durationSeconds: Number((result.data as { format?: { duration?: string } }).format?.duration ?? 0) || null,
-    title: containerTitle,
     audioTracks: audioStreams.map((stream, index) => ({
       index,
       language: passthroughLanguageCode(stream.language),
@@ -959,7 +942,7 @@ const clientIdentity = (() => {
 })();
 
 contextBridge.exposeInMainWorld("sf", {
-  version: "0.1.237",
+  version: "0.1.233",
   clientIdentity,
   // REL-CD-29: a "please update" refusal the runtime got on its own API call, forwarded by main.
   onAppUpdateRequired: (callback: (refusal: { status: number; payload: Record<string, unknown> }) => void) => {

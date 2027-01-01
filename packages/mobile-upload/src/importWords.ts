@@ -48,7 +48,6 @@ export const importWordsOf = ({
   const { many, size } = countedWords({ t, language });
   return {
     added: (count) => many("jobs.counts.added", count),
-    alreadyThere: (count) => many("jobs.counts.skipped", count),
     failed: (count) => many("jobs.counts.failed", count),
     uploading: ({ done, total, sentBytes, bytes }) => t("shell.import.uploading", { done, total, doneSize: size(sentBytes), totalSize: size(bytes) }),
     publishing: t("shell.import.publishing"),

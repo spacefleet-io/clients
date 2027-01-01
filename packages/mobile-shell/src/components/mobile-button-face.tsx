@@ -96,9 +96,6 @@ export const MobileButtonFace = ({
       onPressOut={onPressOut}
       onPress={onPress}
       disabled={disabled || loading}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
     >
       {loading ? (
         <ActivityIndicator color={theme.colors.text} />

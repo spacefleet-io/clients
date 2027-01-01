@@ -132,20 +132,6 @@ describe("shared button and field on TV — @req UX-TV-17[badger-tv]", () => {
     expect(phone.props.hasTVPreferredFocus).toBeUndefined();
   });
 
-  /**
-   * @bugfix
-   * @regression-proof TalkBack read the big buttons as plain text, and a busy one had no name left (#9124).
-   * @req UX-A11Y-01[badger-mobile]
-   */
-  it("is a named button for a screen reader, also while busy or disabled", () => {
-    const heard = (props: { loading?: boolean; disabled?: boolean }) =>
-      (MobileButtonFace({ label: "Read", onPress: () => undefined, ...props }) as Element).props;
-    const named = { accessibilityRole: "button", accessibilityLabel: "Read" };
-    expect(heard({})).toMatchObject({ ...named, accessibilityState: { disabled: false, busy: false } });
-    expect(heard({ loading: true })).toMatchObject({ ...named, accessibilityState: { disabled: true, busy: true } });
-    expect(heard({ disabled: true })).toMatchObject({ ...named, accessibilityState: { disabled: true, busy: false } });
-  });
-
   // The grey-out rule (AuditTvs 2026-11-18): a disabled control is its idle colour at 50% opacity, as the setup pills,
   // the tab bar and the TV's own buttons; MobileButton had 0.6.
   it("greys a disabled button at half opacity, on phone and TV", () => {

@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { RepoApk } from "@space/shared/androidRepo";
-import { CHECK_INTERVAL_MS, checkDue, DAY_MS, offerFor, sameSigners, type OfferInput } from "../src/decide";
+import { checkDue, DAY_MS, offerFor, sameSigners, type OfferInput } from "../src/decide";
 
 const signer = "19c4be454fdfa4a4ee1e9dac053b1c2e269f788b95301ba3c91a1a479662f8c4";
 const newest: RepoApk = { versionName: "0.1.10", versionCode: 16000, apkName: "badger-android-0.1.10-16000-foss.apk", sha256: "ab".repeat(32), size: 1, signers: [signer] };
@@ -46,10 +46,10 @@ describe("the update offer (REL-UPD-06)", () => {
   });
 
   // @req REL-UPD-06
-  it("checks on launch, then every 15 minutes", () => {
+  it("checks on launch, then once a day", () => {
     expect(checkDue(0, now)).toBe(true);
-    expect(checkDue(now - CHECK_INTERVAL_MS + 1, now)).toBe(false);
-    expect(checkDue(now - CHECK_INTERVAL_MS, now)).toBe(true);
+    expect(checkDue(now - DAY_MS + 1, now)).toBe(false);
+    expect(checkDue(now - DAY_MS, now)).toBe(true);
   });
 
   // @req REL-UPD-06

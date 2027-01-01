@@ -13,7 +13,7 @@ import { listSongs } from "../../lib/library";
 import { useSession } from "../../state/session";
 import { useQuery } from "../../state/useQuery";
 import { colors, spacing } from "../../theme";
-import { PageBackButton, usePageBottom, usePageTop } from "../pageBack";
+import { PageBackButton, usePageTop } from "../pageBack";
 import { AlbumDetail } from "./AlbumDetail";
 import { LyricsFiles, LyricsSongSheet } from "./LyricsFiles";
 import { Badge, ReviewCover, reviewStyles, TickBox, useAddMusicWords } from "./parts";
@@ -66,10 +66,9 @@ const AlbumRow = ({ review, card, onOpen }: { review: ParrotImportReview; card: 
 /** What will be sent, what still has to be looked at, and the way on. */
 const Footer = ({ review, total, onWalk, onCancel }: { review: ParrotImportReview; total: number; onWalk: () => void; onCancel: () => void }) => {
   const { t, many, size } = useAddMusicWords();
-  const bottom = usePageBottom();
   const { looking, pending, importing, keptLyrics, goesIn } = review;
   return (
-    <View style={[styles.footer, { paddingBottom: spacing.lg + bottom }]}>
+    <View style={styles.footer}>
       {total > 0 ? (
         <Text style={reviewStyles.name} testID="import-review-summary">
           {many("import.review.summary", total, { selected: importing.length, total, size: size(review.importingBytes) })}

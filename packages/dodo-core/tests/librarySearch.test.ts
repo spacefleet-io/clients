@@ -57,10 +57,6 @@ describe("the library search", () => {
     expect(found("zebra")).toEqual({});
   });
 
-  test("finds a volume by its number written with a zero in front", () => {
-    expect(found("fox tales 02").books?.[0]).toBe("manga-2");
-  });
-
   test("gives an author once however their books write the name, with all their books counted", () => {
     const books = [book("One", "Cass R Sunstein"), book("Two", "Cass R. Sunstein"), book("Three", "Cass R. Sunstein")];
     const hits = searchFuzzyGroups(dodoSearchGroups(books), "sunstein", Infinity).find(({ id }) => id === "authors")!.hits;

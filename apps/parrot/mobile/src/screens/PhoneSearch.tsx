@@ -23,7 +23,6 @@ import { useQuery } from "../state/useQuery";
 import { usePlay } from "../state/usePlay";
 import { colors } from "../theme";
 import { ParrotArt } from "./art";
-import { useOfflineReach } from "./kept";
 import type { RootStack } from "./routes";
 
 const ART = 40;
@@ -38,8 +37,6 @@ export const PhoneSearch = ({ visible, onClose, onOpenPlaylists }: { visible: bo
   const playlistTags = usePlaylistTags();
   const { play, queue, error } = usePlay();
   const editor = usePlaylistEditor();
-  // PAR-OFFL-04: offline, what is not on the phone is greyed out and does not open or play; a song's sheet still opens.
-  const reach = useOfflineReach();
   const openAlbum = (album: WithCoverKeys<{ albumId: string; albumTitle: string; artistName: string }>) =>
     navigation.navigate("Album", {
       albumId: album.albumId,
@@ -107,7 +104,6 @@ export const PhoneSearch = ({ visible, onClose, onOpenPlaylists }: { visible: bo
               title: item.artist.name,
               subtitle: t("parrot.library.albums", { count: item.artist.albumCount }),
               art: <ParrotArt seed={item.artist.id} size={ART} radius={ART / 2} coverKey={parrotArtistPictureThumbKey(item.artist)} />,
-              unavailable: reach !== null && !reach.artist(item.artist.id),
             }
           : item.kind === "album"
             ? {
@@ -115,7 +111,6 @@ export const PhoneSearch = ({ visible, onClose, onOpenPlaylists }: { visible: bo
                 title: item.album.title,
                 subtitle: [item.album.artistName, item.album.year].filter(Boolean).join(" · "),
                 art: <ParrotArt seed={item.album.id} size={ART} radius={6} coverKey={parrotCoverThumbKey(item.album)} />,
-                unavailable: reach !== null && !reach.album(item.album.id),
               }
             : item.kind === "genre"
               ? {
@@ -140,7 +135,6 @@ export const PhoneSearch = ({ visible, onClose, onOpenPlaylists }: { visible: bo
                 title: item.song.title,
                 subtitle: [item.song.artistName, item.song.albumTitle].filter(Boolean).join(" · "),
                 art: <ParrotArt seed={item.song.albumId} size={ART} radius={6} coverKey={parrotCoverThumbKey(item.song)} />,
-                unavailable: reach !== null && !reach.song(item.song.id),
                 // The song sheet the song's row opens, with the way to its album and artist.
                 onLongPress: () => {
                   const { song } = item;

@@ -12,7 +12,7 @@ import {
   type ParrotImportScan,
 } from "@space/parrot-ingest/review";
 import { colors, spacing } from "../../theme";
-import { usePageBottom, usePageTop } from "../pageBack";
+import { usePageTop } from "../pageBack";
 import { reviewStyles, TickBox, useAddMusicWords } from "./parts";
 
 /** The first albums that fit together in `room` bytes. */
@@ -39,7 +39,6 @@ export const QuotaQuestion = ({
 }) => {
   const { t, size } = useAddMusicWords();
   const top = usePageTop();
-  const bottom = usePageBottom();
   const { neededBytes, spaceLeftBytes } = evaluateImportQuota({ ...figures, items: [...items] });
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => fitting(items, spaceLeftBytes));
   const pickedBytes = items.reduce((sum, item) => sum + (picked.has(item.id) ? item.bytes : 0), 0);
@@ -72,7 +71,7 @@ export const QuotaQuestion = ({
           </View>
         )}
       />
-      <View style={[styles.footer, { paddingBottom: spacing.lg + bottom }]}>
+      <View style={styles.footer}>
         {choice ? (
           <Text style={pickedBytes > spaceLeftBytes ? reviewStyles.danger : reviewStyles.muted} testID="import-quota-picked">
             {size(pickedBytes)} / {size(spaceLeftBytes)}

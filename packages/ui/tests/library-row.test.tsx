@@ -113,7 +113,6 @@ describe("LibraryCounts (PAR-LIB-06, UX-LIB-01)", () => {
   it("reads as plain text with dots between, each number in the text colour", () => {
     render(
       <LibraryCounts
-        language="en"
         counts={[
           { n: 14, text: "14 albums" },
           { n: 153, text: "153 songs" },
@@ -131,19 +130,11 @@ describe("LibraryCounts (PAR-LIB-06, UX-LIB-01)", () => {
 
   // @req UX-LIB-01[badger-desktop,badger-web-player]
   it("draws a filtered count, and words that do not hold the number as they are", () => {
-    render(<LibraryCounts language="en" counts={[{ n: 12, text: "12 of 21 movies" }, { n: 0, text: "none" }]} />);
+    render(<LibraryCounts counts={[{ n: 12, text: "12 of 21 movies" }, { n: 0, text: "none" }]} />);
     const counts = screen.getByTestId("library-counts");
     log("filtered", { text: counts.textContent });
     expect(counts.textContent).toBe("12 of 21 movies · none");
     expect([...counts.querySelectorAll("em")].map((em) => em.textContent)).toEqual(["12"]);
-  });
-
-  // @req UX-I18N-17
-  it("sets the thousands apart as the language does, and still colours the number", () => {
-    render(<LibraryCounts language="de" counts={[{ n: 1153, text: "1153 Titel" }, { n: 1385, text: "1.385 von 12000 Alben" }]} />);
-    const counts = screen.getByTestId("library-counts");
-    expect(counts.textContent).toBe("1.153 Titel · 1.385 von 12.000 Alben");
-    expect([...counts.querySelectorAll("em")].map((em) => em.textContent)).toEqual(["1.153", "1.385"]);
   });
 });
 
@@ -153,7 +144,6 @@ describe("LibraryRow (PAR-LIB-06, UX-LIB-01)", () => {
   const draw = (filters: number) =>
     render(
       <LibraryRow
-        language="en"
         pinTop={64}
         logTag="library-row-test"
         counts={[
@@ -235,7 +225,7 @@ describe("The Filter panel and its lists (UX-LIB-01, UX-LIB-03)", () => {
   // @req UX-LIB-01[badger-desktop,badger-web-player]
   it("a long list's \"+N more\" chip is a focusable button that shows the rest in place and hands the focus to the first chip it revealed", () => {
     const options = Array.from({ length: FILTER_CHIP_LIMIT + 10 }, (_, index) => ({ value: `v${index}`, label: `Actor ${index}` }));
-    render(<LibraryFilterPicker language="en-US" searchPlaceholder="Search actors" emptyText="None" moreLabel={(n) => `+${n} more`} options={options} selected={[]} onChange={() => undefined} />);
+    render(<LibraryFilterPicker searchPlaceholder="Search actors" emptyText="None" moreLabel={(n) => `+${n} more`} options={options} selected={[]} onChange={() => undefined} />);
     const more = screen.getByTestId("library-filter-more");
     log("more chip", { tag: more.tagName, text: more.textContent, chips: screen.getAllByRole("button").length });
     expect(more.tagName).toBe("BUTTON");
@@ -251,14 +241,6 @@ describe("The Filter panel and its lists (UX-LIB-01, UX-LIB-03)", () => {
     // The pressed chip is gone: the focus lands on the first chip it revealed, not on the panel.
     log("focus after more", { focused: document.activeElement?.textContent });
     expect(document.activeElement?.textContent).toBe(`Actor ${FILTER_CHIP_LIMIT}`);
-  });
-
-  // @req UX-LIB-01[badger-desktop,badger-web-player]
-  it("writes the number of a long list's \"+N more\" chip the way the language groups thousands (#9132)", () => {
-    const options = Array.from({ length: FILTER_CHIP_LIMIT + 1199 }, (_, index) => ({ value: `v${index}`, label: `Author ${index}` }));
-    render(<LibraryFilterPicker language="en-US" searchPlaceholder="Search authors" emptyText="None" moreLabel={(n) => `+${n} more`} options={options} selected={[]} onChange={() => undefined} />);
-    log("grouped more chip", { text: screen.getByTestId("library-filter-more").textContent });
-    expect(screen.getByTestId("library-filter-more").textContent).toBe("+1,199 more");
   });
 
   // @req UX-LIB-01[badger-desktop,badger-web-player]

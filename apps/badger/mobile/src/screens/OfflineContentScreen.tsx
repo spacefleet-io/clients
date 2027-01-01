@@ -88,7 +88,7 @@ export const OfflineContentScreen = () => {
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
+    <SafeAreaView style={styles.safe}>
       <MobileOfflineContent
         app="badger"
         list={list}

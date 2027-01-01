@@ -11,16 +11,15 @@ import { searchFuzzyGroups, searchFuzzyGroupsSlices, type FuzzyGroupHits, type F
 import { runInSlices, type SliceStats } from "@space/shared/slices";
 import type { PhoneSearchStrings } from "@space/shared/searchPaletteStrings";
 import { useKeyboardInset } from "../keyboard";
-import { UNAVAILABLE_LOOK, useMobileShellTheme } from "../theme";
+import { useMobileShellTheme } from "../theme";
 
 export type MobileSearchGroup<T> = { id: string; index: FuzzyIndex<T> };
 
 /**
  * What a result row says: its title, a second line (year, artist, show and episode number) and its picture. A row with
  * `onLongPress` (Parrot: a song's sheet, with Add to queue, PAR-CARD-02) runs it when held, once the overlay has closed.
- * An `unavailable` row (offline and not on the device, OFFL-PLAY-03) is greyed out and a tap does nothing.
  */
-export type MobileSearchRow = { key: string; title: string; subtitle?: string; art?: React.ReactNode; onLongPress?: () => void; unavailable?: boolean };
+export type MobileSearchRow = { key: string; title: string; subtitle?: string; art?: React.ReactNode; onLongPress?: () => void };
 
 export type MobileSearchOverlayProps<T> = {
   visible: boolean;
@@ -221,10 +220,9 @@ export const MobileSearchOverlay = <T,>({ visible, onClose, strings, groups, des
                         testID={`search-result-${group.id}-${rank}`}
                         accessibilityRole="button"
                         accessibilityLabel={row.subtitle ? `${row.title}, ${row.subtitle}` : row.title}
-                        accessibilityState={row.unavailable ? { disabled: true } : undefined}
-                        onPress={row.unavailable ? undefined : () => select(hit.item, group.id, rank)}
+                        onPress={() => select(hit.item, group.id, rank)}
                         onLongPress={row.onLongPress ? () => hold(row, group.id, rank) : undefined}
-                        style={({ pressed }) => [styles.row, row.unavailable && UNAVAILABLE_LOOK, pressed && !row.unavailable && { backgroundColor: theme.colors.surface }]}
+                        style={({ pressed }) => [styles.row, pressed && { backgroundColor: theme.colors.surface }]}
                       >
                         {row.art !== undefined ? <View style={styles.art}>{row.art}</View> : null}
                         <View style={styles.rowText}>

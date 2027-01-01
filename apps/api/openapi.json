@@ -297,10 +297,6 @@
           "splitOriginals": {
             "type": "boolean",
             "description": "Parrot library only: whether this account's imports store each song in parts (a header, the sound in pieces, its tags in their own object; PAR-FMT-01). Off (whole files) until every Parrot channel carries the build that reads that format."
-          },
-          "moveStoredNames": {
-            "type": "boolean",
-            "description": "Parrot library only: whether this account's apps move the music stored under names made from the file's own hash to neutral names (PRIV-SRV-07). Read again during the move: turning it off stops it."
           }
         },
         "required": [
@@ -19719,7 +19715,7 @@
             }
           },
           "426": {
-            "description": "A desktop app too old to pay: either from before the two consent boxes (WEB-LEGAL-18, `checkout_consent`) or from before Stripe support while Stripe takes new checkouts (ACCT-PAY-01, `checkout_stripe`).",
+            "description": "A desktop app from before the two consent boxes (WEB-LEGAL-18): it sends `returnApp` and neither `acceptTerms` nor `startNow`, so it must update before it can pay.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19748,8 +19744,7 @@
                     "reason": {
                       "type": "string",
                       "enum": [
-                        "checkout_consent",
-                        "checkout_stripe"
+                        "checkout_consent"
                       ]
                     }
                   },
@@ -21543,22 +21538,6 @@
                       "help/media-library-key",
                       "help/storage",
                       "help/fix-problems",
-                      "help/get-films-and-music",
-                      "help/profiles",
-                      "help/video-quality",
-                      "help/subtitles",
-                      "help/playlists",
-                      "help/leave",
-                      "help/tv-shows",
-                      "help/offline",
-                      "help/find-and-tag",
-                      "help/your-devices",
-                      "help/privacy",
-                      "help/plans",
-                      "help/phone-to-tv",
-                      "help/many-files",
-                      "help/lyrics",
-                      "help/correct-details",
                       "signup",
                       "legal-notice",
                       "privacy",

@@ -74,8 +74,6 @@ describe(`[${SUITE}] runtime storage clean-up never feeds the API a key list`, (
     mod.setBackendToken("tok-gc-123456");
     vi.spyOn(mod.libraryDbService, "syncToServerHead").mockResolvedValue(true);
     vi.spyOn(mod.libraryDbService, "getSnapshot").mockReturnValue(snapshot as unknown as LibrarySnapshot);
-    // The sweep also looks for titles above 1080p (ACCT-PLAN-13); this library has none.
-    vi.spyOn(mod.libraryDbService, "call").mockResolvedValue([]);
     await (mod as unknown as GcInternals).tryBackgroundGc("interval");
     console.info(`[${SUITE}] calls=${JSON.stringify(calls)} warnings=${JSON.stringify(warnLines)}`);
   };

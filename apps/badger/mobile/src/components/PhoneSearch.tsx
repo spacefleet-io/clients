@@ -6,11 +6,8 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { MobileSearchOverlay } from "@space/mobile-shell/components";
 import { useTranslation } from "@space/mobile-shell/i18n";
-import { episodeKey, unavailableOffline } from "@space/shared/offlineReach";
 import { phoneSearchStrings } from "@space/shared/searchPaletteStrings";
 import { useLibraryActions, useLibraryData } from "../store/library";
-import { useDownloadedMediaIds, useDownloads } from "../lib/downloads/downloadsStore";
-import { useLibraryOnline } from "../lib/useLibraryOnline";
 import { buildBadgerSearchGroups, episodeCode, type BadgerSearchItem, type SearchEpisode } from "../lib/phoneSearch";
 import type { RootStackParamList } from "../navigation/AppNavigator";
 import { MediaArtwork } from "./MediaArtwork";
@@ -47,18 +44,6 @@ export const PhoneSearch = ({ visible, onClose }: { visible: boolean; onClose: (
 
   const groups = useMemo(() => buildBadgerSearchGroups(media, episodes ?? []), [media, episodes]);
 
-  // OFFL-PLAY-03: offline, a title or an episode that is not downloaded is greyed out and does not open.
-  const online = useLibraryOnline();
-  const downloadedTitles = useDownloadedMediaIds();
-  const downloads = useDownloads();
-  const downloadedEpisodes = useMemo(() => {
-    const keys = new Set<string>();
-    if (online || !visible) return keys;
-    for (const { status, mediaId, seasonNumber, episodeNumber } of downloads.items)
-      if (status === "completed" && seasonNumber !== null && episodeNumber !== null) keys.add(`${mediaId} ${episodeKey(seasonNumber, episodeNumber)}`);
-    return keys;
-  }, [online, visible, downloads]);
-
   return (
     <MobileSearchOverlay<BadgerSearchItem>
       visible={visible}
@@ -73,14 +58,12 @@ export const PhoneSearch = ({ visible, onClose }: { visible: boolean; onClose: (
               title: item.media.title,
               subtitle: item.media.year ?? undefined,
               art: <MediaArtwork path={item.media.posterPath} owner={item.media.id} kind="poster" style={styles.poster} />,
-              unavailable: unavailableOffline(online, downloadedTitles.has(item.media.id)),
             }
           : {
               key: item.episode.id,
               title: item.episode.title,
               subtitle: `${item.show.title} · ${episodeCode(item.episode)}`,
               art: <MediaArtwork path={item.episode.stillPath ?? item.show.posterPath} owner={item.episode.id} kind={item.episode.stillPath ? "still" : "poster"} style={styles.still} />,
-              unavailable: unavailableOffline(online, downloadedEpisodes.has(`${item.show.id} ${episodeKey(item.episode.seasonNumber, item.episode.episodeNumber)}`)),
             }
       }
       onSelect={(item) => navigation.navigate("MediaDetails", { mediaId: item.kind === "title" ? item.media.id : item.show.id })}

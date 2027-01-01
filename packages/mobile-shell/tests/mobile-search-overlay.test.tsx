@@ -44,7 +44,6 @@ vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ t
 vi.mock("lucide-react-native", () => ({ Search: "Icon:Search", X: "Icon:X" }));
 vi.mock("../src/keyboard", () => ({ useKeyboardInset: () => 300 }));
 vi.mock("../src/theme", () => ({
-  UNAVAILABLE_LOOK: { opacity: 0.35 },
   useMobileShellTheme: () => ({
     colors: { accent: "#40dd8f", text: "#fff", textMuted: "#b6bace", textDim: "#555", surface: "#111", surfaceRaised: "#222", border: "#333" },
     radius: { lg: 16 },
@@ -68,7 +67,6 @@ type Song = { id: string; title: string; artist: string };
 const artists = ["Linnet", "Nova", "Bérénice"];
 const songs: Song[] = [
   { id: "s-lp", title: "Linnet Park", artist: "Nova" },
-  { id: "s-away", title: "Faraway Tide", artist: "Nova" },
   ...Array.from({ length: 8 }, (_, i) => ({ id: `s-park-${i}`, title: `Park Song ${i + 1}`, artist: "Linnet" })),
 ];
 type Item = { kind: "artist"; name: string } | { kind: "song"; song: Song };
@@ -103,7 +101,7 @@ const card = (visible: boolean) => (
     describe={(item) =>
       item.kind === "artist"
         ? { key: item.name, title: item.name }
-        : { key: item.song.id, title: item.song.title, subtitle: item.song.artist, unavailable: item.song.id === "s-away", onLongPress: () => events.push(`hold:${item.song.id}`) }
+        : { key: item.song.id, title: item.song.title, subtitle: item.song.artist, onLongPress: () => events.push(`hold:${item.song.id}`) }
     }
     onSelect={(item, group) => events.push(`select:${group}:${item.kind === "artist" ? item.name : item.song.id}`)}
   />
@@ -235,21 +233,5 @@ describe("MobileSearchOverlay (UX-PHONE-12)", () => {
     await act(async () => song.props.onLongPress());
     log("events", events);
     expect(events).toEqual(["close", "hold:s-lp"]);
-  });
-
-  // @bugfix @regression-proof (#9064) @req OFFL-PLAY-03[badger-mobile] PAR-OFFL-04[parrot] DODO-OFFL-03[dodo]: offline,
-  // a result that is not on the phone opened its page or tried to play.
-  it("an unavailable result is greyed out and a tap does nothing; holding it still works", async () => {
-    const tree = await render();
-    await type(tree, "faraway tide");
-    const away = byId(tree, "search-result-songs-0")[0]!;
-    log("unavailable", { label: away.props.accessibilityLabel, state: away.props.accessibilityState });
-    expect(away.props.accessibilityLabel).toBe("Faraway Tide, Nova");
-    expect(away.props.accessibilityState).toEqual({ disabled: true });
-    expect([away.props.style].flat(3)).toContainEqual({ opacity: 0.35 });
-    await act(async () => away.props.onPress?.());
-    expect(events).toEqual([]);
-    await act(async () => away.props.onLongPress());
-    expect(events).toEqual(["close", "hold:s-away"]);
   });
 });

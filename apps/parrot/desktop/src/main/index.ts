@@ -8,7 +8,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  accountFreeBytes,
   ApiError,
   approvePairing,
   connectPairing,
@@ -2052,8 +2051,7 @@ const autoGenreBackfill = () => {
 
 /**
  * PAR-FMT-01 (split originals): the songs stored whole are stored again in parts (`runParrotOriginalConversion`), once
- * the library loaded and only with `splitOriginals` on in the library meta; with `moveStoredNames` on, the songs under
- * recognisable names are moved to neutral ones too (PRIV-SRV-07). An import starting stops it (its end starts
+ * the library loaded and only with `splitOriginals` on in the library meta. An import starting stops it (its end starts
  * it again), the sign-out stops it and removes `parrot-convert.json`. Each download and upload waits for a song's first
  * sound (PAR-PLAY-17). A dev build may shorten the 30 min the old chunks stay with `SF_PARROT_CONVERT_GRACE_MS`.
  */
@@ -2064,16 +2062,7 @@ const originalConversion = createOriginalConversion({
     const key = store.libraryKey();
     return token && key && library ? { token, key } : null;
   },
-  meta: (token) => getLibraryMeta(token, PARROT_APP_ID),
-  // In the save queue, so no save of this computer lands in between.
-  current: ({ token }) =>
-    librarySaves.run(async () => {
-      const opened = library;
-      if (!opened) return false;
-      const meta = await getLibraryMeta(token, PARROT_APP_ID);
-      return library === opened && store.token() === token && opened.version === (meta.snapshotVersion ?? meta.version ?? 0);
-    }),
-  freeBytes: async (token) => accountFreeBytes(await getAccountStorage(token)),
+  splitOriginals: async (token) => (await getLibraryMeta(token, PARROT_APP_ID)).splitOriginals === true,
   query: () => currentLibraryQuery,
   // `export`: the export-class read of the account's own media (no profile, allowed unpaid). A `library` session may
   // read only library data and artwork; the gateway refuses media keys with `library_purpose_key_forbidden`.
@@ -2092,11 +2081,7 @@ const originalConversion = createOriginalConversion({
         const kept = await rebase(libraryQuery(opened));
         if (kept.length === 0) return true;
         const result = await publishLibraryChange("parrot-convert", `${kept.length} split original op(s)`, opened, kept, (db) => rebase(libraryQuery(db)), token, key);
-        if (result.ok) {
-          mainWindow?.webContents.send(PARROT_IPC.libraryChangedEvent);
-          // A song kept here is fetched again under its new names.
-          void keeping?.reconcile();
-        }
+        if (result.ok) mainWindow?.webContents.send(PARROT_IPC.libraryChangedEvent);
         return result.ok;
       });
     }),
@@ -2152,11 +2137,8 @@ const leftoverCleanup = createDailyCleanup({
   onDone: (result) => log(`[leftovers] ${JSON.stringify(result)}`),
   onError: (reason) => fail(`[leftovers] clean-up failed: ${reason}`),
 });
-// An app left open for days cleans too, and carries on what an earlier conversion pass left.
-setInterval(() => {
-  leftoverCleanup.kick();
-  if (!imports.status.running) originalConversion.start();
-}, 6 * 60 * 60 * 1000).unref();
+// An app left open for days cleans too.
+setInterval(() => leftoverCleanup.kick(), 6 * 60 * 60 * 1000).unref();
 
 /**
  * PAR-UP-05 (issue #2531): after the library loads and after an import, the songs kept as is are matched again on

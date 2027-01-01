@@ -10,7 +10,7 @@ import {
   type AndroidApp,
   type RepoApk,
 } from "@space/shared/androidRepo";
-import { CHECK_INTERVAL_MS, checkDue, DAY_MS, offerFor, type Offer } from "./decide";
+import { checkDue, DAY_MS, offerFor, type Offer } from "./decide";
 import { classifyInstallSource, type InstallManager } from "./installSource";
 import { onDownloadProgress, onInstallStatus, selfUpdateNative, type InstalledApp } from "./native";
 
@@ -53,8 +53,6 @@ const INTEGRITY_ERRORS: Record<string, true> = {
   not_newer: true,
   wrong_signer: true,
 };
-
-let checkTimer: ReturnType<typeof setInterval> | null = null;
 
 let state: SelfUpdateState = {
   app: null,
@@ -171,12 +169,6 @@ const start = async (app: AndroidApp, native: NonNullable<typeof selfUpdateNativ
       else if (autoChecks() && checkDue(state.lastCheck, Date.now())) void checkForUpdate();
     }),
   ];
-  clearInterval(checkTimer ?? undefined);
-  checkTimer = setInterval(() => {
-    if (autoChecks() && (AppState.currentState === undefined || AppState.currentState === "active") && checkDue(state.lastCheck, Date.now())) {
-      void checkForUpdate();
-    }
-  }, CHECK_INTERVAL_MS);
   if (autoChecks()) await checkForUpdate();
 };
 
@@ -247,10 +239,6 @@ export const answerConsent = async (autoUpdate: boolean) => {
 
 /** For tests: forget everything. */
 export const resetSelfUpdate = () => {
-  if (checkTimer) {
-    clearInterval(checkTimer);
-    checkTimer = null;
-  }
   for (const subscription of subscriptions) subscription?.remove();
   subscriptions = [];
   snoozedUntil = 0;

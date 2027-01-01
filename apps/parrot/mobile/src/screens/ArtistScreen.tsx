@@ -90,7 +90,7 @@ export const ArtistScreen = ({ route, navigation }: NativeStackScreenProps<RootS
         {...appRefreshScroll}
         onScroll={bar.onScroll}
         scrollEventThrottle={32}
-        contentContainerStyle={{ paddingBottom: spacing.xl * 2 + (tab === "songs" ? 22 : 0) + insets.bottom }}
+        contentContainerStyle={{ paddingBottom: spacing.xl * 2 + (tab === "songs" ? 22 : 0) }}
         testID="artist-page"
         ListHeaderComponent={
           <View onLayout={onHeaderLayout}>

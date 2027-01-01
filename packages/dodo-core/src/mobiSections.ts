@@ -1,6 +1,5 @@
 /** The sections of a Kindle book as the reader shows them, and the chapters it lists in them. */
 import { bodyStartOf, bytesAsText, chapterListOf, firstShown, type ListedChapter, shareAt, showsSomething } from "./chapters";
-import { withHtmlSigns } from "./htmlSigns";
 import type { MobiPart } from "./mobi";
 import { type MobiChapter, type MobiContentsItem, readMobiContents } from "./mobiIndex";
 
@@ -50,7 +49,7 @@ const listChapters = (items: readonly MobiContentsItem[], startOf: (item: MobiCo
   const add = (list: readonly MobiContentsItem[], level: number) => {
     for (const item of list) {
       const start = startOf(item);
-      if (start !== null) listed.push({ title: withHtmlSigns(item.label), start, level });
+      if (start !== null) listed.push({ title: item.label, start, level });
       add(item.children, level + 1);
     }
   };

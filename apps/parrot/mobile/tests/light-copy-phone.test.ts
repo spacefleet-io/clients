@@ -108,7 +108,7 @@ vi.mock("../src/lib/library", () => ({
   coverUri: async () => null,
   keptCoverUri: () => null,
 }));
-vi.mock("../src/lib/kept", () => ({ keptFileIdFor: (trackId: string) => state.kept[trackId] ?? null, keptLayout: (file: unknown) => file }));
+vi.mock("../src/lib/kept", () => ({ keptFileIdFor: (trackId: string) => state.kept[trackId] ?? null }));
 vi.mock("../src/lib/evenVolume", () => ({ getEvenVolume: () => ({ on: false, level: "normal" }), subscribeEvenVolume: () => () => undefined }));
 // The stream limit (ACCT-STREAM-01..04) has its own test (stream-slot.test.ts): every start gets its place here.
 vi.mock("../src/lib/streamSlot", () => ({ acquireStream: async () => "play", releaseStream: async () => undefined }));

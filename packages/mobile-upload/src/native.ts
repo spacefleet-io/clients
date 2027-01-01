@@ -20,11 +20,7 @@ type SpaceUploadNative = {
   freeSealed: (handle: string) => void;
   buildUploadFrame: (handle: string, offset: number, length: number, uploadId: string, seq: number) => Promise<{ blobId: string; size: number }>;
   deflateRaw: (base64: string, last: boolean) => Promise<string>;
-  /** iPhone and iPad only. */
   inflateRaw: (base64: string) => Promise<string>;
-  /** Android only: keeps a stream to open and answers its handle; `inflateNext` answers null after the last part. */
-  inflateStart: (base64: string) => Promise<string>;
-  inflateNext: (handle: string) => Promise<string | null>;
   listRecords: () => Promise<string[]>;
   writeRecord: (key: string, value: string) => Promise<null>;
   removeRecord: (key: string) => Promise<null>;

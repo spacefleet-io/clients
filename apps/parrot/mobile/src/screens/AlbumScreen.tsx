@@ -55,7 +55,7 @@ import { colors, spacing } from "../theme";
 import { MobileIconButton } from "@space/mobile-shell/components";
 import { useAppRefreshScroll } from "@space/mobile-shell/pull-to-refresh";
 import { Body, ErrorText, Title } from "./ui";
-import { PageBackButton, usePageBottom, usePageTop } from "./pageBack";
+import { PageBackButton, usePageTop } from "./pageBack";
 import type { RootStack } from "./routes";
 import { ParrotSky } from "./sky";
 import { SongSortSheet, usePageSongSort } from "./SongSortSheet";
@@ -97,7 +97,6 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
   const { play, queue, starting, error } = usePlay();
   const navigation = useNavigation<NativeStackNavigationProp<RootStack>>();
   const top = usePageTop();
-  const bottom = usePageBottom();
   const appRefreshScroll = useAppRefreshScroll();
   const now = useNowPlaying();
   const albumPlays = now?.albumId === albumId;
@@ -161,7 +160,7 @@ export const AlbumScreen = ({ route }: NativeStackScreenProps<RootStack, "Album"
     <ParrotSky>
     <SubjectGoneBack gone={gone} kind="album" textKey="notify.screen.albumGone" />
     <FlatList
-      contentContainerStyle={{ padding: spacing.lg, paddingTop: top, paddingBottom: spacing.lg + bottom, gap: spacing.xs }}
+      contentContainerStyle={{ padding: spacing.lg, paddingTop: top, gap: spacing.xs }}
       data={rows}
       // Pulling down refreshes the app, as on every page (PAR-REFRESH-01).
       {...appRefreshScroll}

@@ -10,7 +10,7 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { dodoLibraryMigrationStatements } from "@space/dodo-library-db-definition";
-import { deleteBookOps, deleteBookRowsSql, deleteChoicesOf, deletedBookKeys } from "../src/deleteBook";
+import { deleteBookOps, deleteBookRowsSql, deletedBookKeys } from "../src/deleteBook";
 import { dodoKeysInUse } from "../src/leftovers";
 
 /** An ebook with its joined audiobook, and another book with the same cover as the ebook. */
@@ -53,13 +53,6 @@ test("DODO-CORE-DELETE-BOOK-001 one version goes and the other stays; both go in
   expect(await opsFor(["heard"])).toEqual([{ type: "book.delete", payload: { id: "heard" } }]);
   expect(await opsFor(["read", "heard"])).toEqual([{ type: "book.delete", payload: { id: "read" } }]);
   expect(await opsFor(["gone"])).toEqual([]);
-});
-
-test("DODO-CORE-DELETE-BOOK-001 offers the book, or each version of a joined one and both", () => {
-  const offered = (id: string, recordingId: string | null) => deleteChoicesOf({ id, recordingId }).map(({ versions }) => versions);
-  expect(offered("read", null)).toEqual([["read"]]);
-  expect(offered("heard", "heard")).toEqual([["heard"]]);
-  expect(offered("read", "heard")).toEqual([["read"], ["heard"], ["read", "heard"]]);
 });
 
 test("DODO-CORE-DELETE-BOOK-001 the clean-up spares every piece and cover the library names", async () => {

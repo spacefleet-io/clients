@@ -36,9 +36,9 @@ vi.mock("react-native-fs", () => ({
     CachesDirectoryPath: "/data/app/cache",
     LibraryDirectoryPath: "/data/app/library",
     mkdir: async () => undefined,
-    appendFile: async (path: string, data: string) => {
+    writeFile: async (path: string, data: string) => {
       state.writes.push(path);
-      state.files.set(path, (state.files.get(path) ?? "") + data);
+      state.files.set(path, data);
     },
     moveFile: async (from: string, to: string) => {
       state.moves.push([from, to]);

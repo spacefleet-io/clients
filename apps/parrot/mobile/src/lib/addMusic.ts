@@ -381,8 +381,6 @@ export const createAddMusicHandlers = (deps: AddMusicDeps): UploadHandlers<AddMu
     });
     for (const artist of newArtists) createdArtists.add(artist);
     for (const albumId of covers.keys()) storedCovers.delete(`${keyPrint}/${albumId}`);
-    const hashes = items.map(({ sent }) => sent.fileHash);
-    return { alreadyThere: items.filter(({ sent }, at) => !sent.original || hashes.indexOf(sent.fileHash) < at).map(({ id }) => id) };
   };
 
   return { send, publish };

@@ -31,7 +31,7 @@ vi.mock("../src/theme", () => ({
   }),
 }));
 
-import { MOBILE_SEGMENT_MIN_FONT_SIZE, MobileLibraryCounts, MobileLibraryHeader, MobileLibrarySegmented, mobileSegmentLabelScale } from "../src/components/mobile-library-row";
+import { MOBILE_SEGMENT_MIN_FONT_SIZE, MobileLibraryHeader, MobileLibrarySegmented, mobileSegmentLabelScale } from "../src/components/mobile-library-row";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -65,7 +65,6 @@ const mount = (filterCount: number, tools?: boolean) => {
           />
         }
         counts={filterCount > 0 ? [{ n: 3, text: "3 of 14 albums" }] : [{ n: 14, text: "14 albums" }, { n: 153, text: "153 songs" }]}
-        language="en"
         filterCount={filterCount}
         tools={tools}
         onOpenFilter={() => void calls.filter++}
@@ -84,14 +83,6 @@ afterEach(() => {
 });
 
 describe("the phone library header is layout A (UX-LIB-04)", () => {
-  it("@req UX-I18N-17 sets the thousands apart as the language does, and still colours the number", () => {
-    act(() => {
-      tree = create(<MobileLibraryCounts language="de" counts={[{ n: 1385, text: "1385 Bücher" }]} />);
-    });
-    expect(text(byId("library-counts")[0]!)).toBe("1.385 Bücher");
-    expect(tree!.root.findAll((n) => typeof n.type === "string" && text(n) === "1.385")).not.toHaveLength(0);
-  });
-
   it("@req UX-LIB-04 one row holds the switch, then Filter, then Sort; the counts sit on the line under it", () => {
     mount(0);
     const [header] = byId("library-header");

@@ -91,7 +91,6 @@ vi.mock("../src/i18n", () => ({
 import { MobileStoreUpdatePrompt } from "../src/components/mobile-store-update-prompt";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 let playing = false;
 const isPlaying = () => playing;
@@ -189,23 +188,13 @@ describe("REL-UPD-09: a store install offers the store's newer version", () => {
     expect(isOpen()).toBe(true);
   });
 
-  it("checks again on return after 15 minutes and periodically every 15 minutes while open", async () => {
+  it("checks again on return only a day after the last check", async () => {
     getLatestStoreVersion.mockResolvedValue({ version: "0.1.224" });
     await launch();
-    await comeBackAfter(14 * MINUTE_MS);
+    await comeBackAfter(23 * HOUR_MS);
     expect(getLatestStoreVersion).toHaveBeenCalledTimes(1);
     getLatestStoreVersion.mockResolvedValue({ version: "0.1.230" });
-    await comeBackAfter(MINUTE_MS);
-    expect(isOpen()).toBe(true);
-  });
-
-  it("checks periodically every 15 minutes while staying open in the foreground", async () => {
-    getLatestStoreVersion.mockResolvedValue({ version: "0.1.224" });
-    await launch();
-    expect(getLatestStoreVersion).toHaveBeenCalledTimes(1);
-    getLatestStoreVersion.mockResolvedValue({ version: "0.1.230" });
-    await act(async () => void (await vi.advanceTimersByTimeAsync(15 * MINUTE_MS)));
-    expect(getLatestStoreVersion).toHaveBeenCalledTimes(2);
+    await comeBackAfter(HOUR_MS);
     expect(isOpen()).toBe(true);
   });
 

@@ -3,23 +3,6 @@
  * its audiobook, or both). The device deletes `deletedBookKeys` from storage first, then publishes `deleteBookOps`.
  */
 import type { DodoLibraryOp } from "@space/dodo-library-db-definition";
-import type { DodoDeleteStringKey } from "./deleteStrings";
-import { type ShelfBook, versionsOf } from "./shelf";
-
-/** One thing the "…" menu offers to delete: its words, the question's words, and the versions that go. */
-export type DeleteChoice = { id: string; label: DodoDeleteStringKey; body: DodoDeleteStringKey; versions: string[] };
-
-/** What can be deleted of a book: the book, or either version of an ebook joined to its audiobook. */
-export const deleteChoicesOf = (book: Pick<ShelfBook, "id" | "recordingId">): DeleteChoice[] => {
-  const all = versionsOf(book);
-  const [ebook, audiobook] = all;
-  if (!ebook || !audiobook) return [{ id: "delete-book", label: "deleteBook.action", body: "deleteBook.body", versions: all }];
-  return [
-    { id: "delete-ebook", label: "deleteBook.ebook", body: "deleteBook.ebookBody", versions: [ebook] },
-    { id: "delete-audiobook", label: "deleteBook.audiobook", body: "deleteBook.audiobookBody", versions: [audiobook] },
-    { id: "delete-both", label: "deleteBook.both", body: "deleteBook.body", versions: all },
-  ];
-};
 
 type Query = <T>(sql: string, params?: unknown[]) => Promise<T[]>;
 

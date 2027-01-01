@@ -24,7 +24,6 @@
     "./epub": "./src/epub.ts",
     "./filePieces": "./src/filePieces.ts",
     "./findPlace": "./src/findPlace.ts",
-    "./htmlSigns": "./src/htmlSigns.ts",
     "./importStrings": "./src/importStrings.ts",
     "./keptBooks": "./src/keptBooks.ts",
     "./languageName": "./src/languageName.ts",
@@ -37,7 +36,6 @@
     "./mobiIndex": "./src/mobiIndex.ts",
     "./mobiSections": "./src/mobiSections.ts",
     "./offlineList": "./src/offlineList.ts",
-    "./pageList": "./src/pageList.ts",
     "./pdf": "./src/pdf.ts",
     "./player": "./src/player.ts",
     "./positions": "./src/positions.ts",
@@ -48,11 +46,9 @@
     "./shelf": "./src/shelf.ts",
     "./soundCut": "./src/soundCut.ts",
     "./storage": "./src/storage.ts",
-    "./textLanguage": "./src/textLanguage.ts",
     "./versions": "./src/versions.ts",
     "./zip": "./src/zip.ts",
     "./testing/mobi": "./testing/mobi.ts",
-    "./testing/texts": "./testing/texts.ts",
     "./mascot.webp": "./assets/mascot.webp",
     "./reading.webp": "./assets/reading.webp"
   },
@@ -61,7 +57,6 @@
     "@space/library-import": "workspace:*",
     "@space/shared": "workspace:*",
     "fast-xml-parser": "^5.12.2",
-    "fflate": "^0.8.4",
-    "franc": "^6.2.0"
+    "fflate": "^0.8.4"
   }
 }

@@ -3,12 +3,10 @@
  * (DODO-FMT-10). The archive is untrusted, and only the parts asked for are read.
  */
 import type { BookKind } from "@space/dodo-library-db-definition";
-import { cleanName, descriptionOf, isbnOf, languageCode, LockedBookError, positionOf, sortName, type BookInfo } from "./bookInfo";
+import { cleanName, isbnOf, languageCode, LockedBookError, MAX_DESCRIPTION_CHARS, plainText, positionOf, sortName, type BookInfo } from "./bookInfo";
 import { FIRST_YEAR } from "./comicName";
 import { attribute, child, children, MAX_XML_BYTES, parseXml, textOf, type XmlNode } from "./xml";
 import { NotAZipError, openZip, type BookFileSource, type ZipReader } from "./zip";
-
-export { pictureSize } from "@space/shared/coverPicture";
 
 export type ComicArchive = Pick<ZipReader, "names" | "read" | "isLocked">;
 
@@ -92,7 +90,7 @@ const infoOf = (details: XmlNode | undefined): BookInfo => {
     publisher: said("Publisher") || null,
     publishedYear: year >= FIRST_YEAR ? year : null,
     isbn: isbnOf(said("GTIN")),
-    description: typeof summary === "string" ? descriptionOf(summary) : null,
+    description: (typeof summary === "string" && plainText(summary.slice(0, MAX_DESCRIPTION_CHARS))) || null,
   };
 };
 

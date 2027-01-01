@@ -17,7 +17,7 @@ import {
   QUALITY_ORDER,
   defaultCodecForQuality,
   type QualityPreset,
-} from "@space/ingest-core/quality";
+} from "../../../shared/quality";
 import {
   estimateBitrateKbps,
   estimateFromFile,

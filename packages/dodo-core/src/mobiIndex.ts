@@ -2,7 +2,6 @@
  * The tables of a Kindle file: its contents, and where the pieces of its chapters are. After foliate-js `mobi.js` at
  * 78914aef4466eb960965702401634c2cb348e9b1 (MIT, licence in `packages/book-reader/vendor/foliate-js/LICENSE`).
  */
-import { withHtmlSigns } from "./htmlSigns";
 import type { MobiPart } from "./mobi";
 import { DamagedMobiError, isNamed, u16, u32, u8 } from "./mobiData";
 
@@ -175,8 +174,7 @@ export const readMobiContents = (record: (index: number) => Uint8Array, first: n
       level: tags.get(4)?.[0] ?? 0,
       parent: tags.get(21)?.[0],
       item: {
-        // The format keeps its names as HTML.
-        label: withHtmlSigns(labelAt(tags.get(3)?.[0])),
+        label: labelAt(tags.get(3)?.[0]),
         position: tags.get(1)?.[0] ?? null,
         target: fragment === undefined || offset === undefined ? null : { fragment, offset },
         children: [],

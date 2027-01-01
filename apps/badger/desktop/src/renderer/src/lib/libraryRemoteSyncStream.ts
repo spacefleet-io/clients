@@ -224,7 +224,7 @@ export const attachLibraryRemoteSyncStream = ({
     }
     // LIB-FMT-13: EventSource sends no headers, so the stream states the op stream this build reads in its query.
     const url = `${getApiBaseUrl()}/library/db/stream?token=${encodeURIComponent(token)}&app=badger&opStream=${READ_OP_STREAM_VERSION}`; // op-stream: read
-    logStream("library.stream.connect");
+    logStream("library.stream.connect", { url });
     lastConnectStartedAt = Date.now();
     const es = new EventSource(url);
     streamRef.current = es;

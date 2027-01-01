@@ -934,7 +934,6 @@ export default function Library() {
           className="-mx-10 px-10"
           logTag="badger-library"
           counts={libraryStats}
-          language={i18n.language}
           switcher={
             <LibrarySegmented<Tab>
               ariaLabel={t("nav.library")}
@@ -950,7 +949,6 @@ export default function Library() {
             tab === "movie" || tab === "tv" ? (
               <>
                 <BadgerLibraryControls
-                  language={i18n.language}
                   labels={{
                     filter: t("library.filters.title"),
                     clear: t("library.filters.clearShort"),

@@ -15,8 +15,6 @@ const EN = {
   "deleteBook.failed": "The book wasn’t deleted. Check your connection, then try again.",
 };
 
-export type DodoDeleteStringKey = keyof typeof EN;
-
 export const DODO_DELETE_STRINGS: Record<ClientUiLanguage, typeof EN> = {
   en: EN,
   fr: {

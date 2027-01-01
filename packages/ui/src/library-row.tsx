@@ -8,7 +8,6 @@
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Filter, SortAsc } from "lucide-react";
-import { formatCount, groupDigits } from "@space/shared/format";
 import { Button } from "./button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./dialog";
 import { cn } from "./utils";
@@ -89,14 +88,13 @@ export function PinnedRow({ pinTop = 0, className, children, testId, logTag }: {
 /** One number of the quiet counts and its words ("14 albums", "12 of 21 movies"): the number is drawn in the text colour. */
 export type LibraryCount = { n: number; text: string };
 
-/** "14 albums · 1,153 songs · 2 artists", quiet, each number in the text colour, its thousands apart (UX-I18N-17). */
-export function LibraryCounts({ counts, language, className }: { counts: LibraryCount[]; language: string; className?: string }) {
+/** "14 albums · 153 songs · 2 artists", quiet, each number in the text colour. */
+export function LibraryCounts({ counts, className }: { counts: LibraryCount[]; className?: string }) {
   return (
     <span className={cn("min-w-0 truncate whitespace-nowrap text-[13px] text-muted-foreground", className)} data-testid="library-counts">
       {counts.map((count, i) => {
-        const n = formatCount(count.n, language);
-        const text = groupDigits(count.text, language);
-        const at = text.indexOf(n);
+        const n = String(count.n);
+        const at = count.text.indexOf(n);
         return (
           <span key={i}>
             {/* Spaces around the dot keep the counts readable as text ("14 albums · 153 songs"); with them the
@@ -108,12 +106,12 @@ export function LibraryCounts({ counts, language, className }: { counts: Library
               </>
             )}
             {at < 0 ? (
-              text
+              count.text
             ) : (
               <>
-                {text.slice(0, at)}
+                {count.text.slice(0, at)}
                 <em className="font-semibold not-italic text-foreground">{n}</em>
-                {text.slice(at + n.length)}
+                {count.text.slice(at + n.length)}
               </>
             )}
           </span>
@@ -191,7 +189,6 @@ export function LibrarySegmented<T extends string>({
 export function LibraryRow({
   switcher,
   counts,
-  language,
   trailing,
   pinTop,
   className,
@@ -201,8 +198,6 @@ export function LibraryRow({
   /** The tab switch; none where the library has one kind of item. */
   switcher?: ReactNode;
   counts: LibraryCount[];
-  /** Of the app, for the counts' numbers. */
-  language: string;
   trailing?: ReactNode;
   pinTop?: number;
   className?: string;
@@ -217,7 +212,7 @@ export function LibraryRow({
         {counts.length > 0 ? (
           <>
             {switcher ? <span className="h-[22px] w-px shrink-0 bg-border" aria-hidden data-testid="library-row-divider" /> : null}
-            <LibraryCounts counts={counts} language={language} />
+            <LibraryCounts counts={counts} />
           </>
         ) : null}
         {trailing ? (

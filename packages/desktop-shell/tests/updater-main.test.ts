@@ -701,14 +701,14 @@ describe("createDesktopUpdater — registration", () => {
   });
 
   // @req REL-UPD-08
-  it("the first check runs at launch, then every 15 minutes; a wake checks after 5 minutes, the window back after 5 minutes away", () => {
+  it("the first check waits 30 s after launch, then every 4 hours; a wake checks after 30 minutes, the window back after an hour away", () => {
     const cadence = { AUTO_UPDATE_START_DELAY_MS, AUTO_UPDATE_INTERVAL_MS, AUTO_UPDATE_MIN_GAP_MS, AUTO_UPDATE_FOCUS_GAP_MS, UPDATE_REMIND_LATER_MS };
     console.log(`[updater-main:interval] ${JSON.stringify(cadence)}`);
     expect(cadence).toEqual({
-      AUTO_UPDATE_START_DELAY_MS: 0,
-      AUTO_UPDATE_INTERVAL_MS: 15 * 60 * 1000,
-      AUTO_UPDATE_MIN_GAP_MS: 5 * 60 * 1000,
-      AUTO_UPDATE_FOCUS_GAP_MS: 5 * 60 * 1000,
+      AUTO_UPDATE_START_DELAY_MS: 30 * 1000,
+      AUTO_UPDATE_INTERVAL_MS: 4 * 60 * 60 * 1000,
+      AUTO_UPDATE_MIN_GAP_MS: 30 * 60 * 1000,
+      AUTO_UPDATE_FOCUS_GAP_MS: 60 * 60 * 1000,
       UPDATE_REMIND_LATER_MS: 24 * 60 * 60 * 1000,
     });
   });
@@ -1282,27 +1282,34 @@ describe("createDesktopUpdater — proactive checks and the update modal's choic
   const checks = (h: Harness) => h.au.checkForUpdates.mock.calls.length;
 
   // @req REL-UPD-08
-  it("the first automatic check runs at launch without delay, then every 15 minutes", async () => {
+  it("the first automatic check waits 30 s after launch, a wake during it does not jump ahead, then every 4 hours", async () => {
     const h = makeHarness({ realStartDelay: true });
     h.updater.setAutoUpdate(true);
     h.register();
     await flush();
     const atLaunch = checks(h);
+    h.updater.nudge("resume");
+    await flush();
+    const wakeDuringDelay = checks(h);
+    await vi.advanceTimersByTimeAsync(AUTO_UPDATE_START_DELAY_MS - 1);
+    const before30s = checks(h);
+    await vi.advanceTimersByTimeAsync(1);
+    const at30s = checks(h);
     await vi.advanceTimersByTimeAsync(AUTO_UPDATE_INTERVAL_MS - 1);
     const beforeTick = checks(h);
     await vi.advanceTimersByTimeAsync(1);
     const atTick = checks(h);
-    const counts = { atLaunch, beforeTick, atTick };
+    const counts = { atLaunch, wakeDuringDelay, before30s, at30s, beforeTick, atTick };
     console.log(`[updater-main:start-delay:counts] ${JSON.stringify(counts)}`);
     h.dump("start-delay:after");
     await checked(h, "start-delay", () => {
-      expect(counts).toEqual({ atLaunch: 1, beforeTick: 1, atTick: 2 });
-      expect(h.logger.info).toHaveBeenCalledWith(expect.objectContaining({ startInMs: 0 }), "automatic update checks armed");
+      expect(counts).toEqual({ atLaunch: 0, wakeDuringDelay: 0, before30s: 0, at30s: 1, beforeTick: 1, atTick: 2 });
+      expect(h.logger.info).toHaveBeenCalledWith(expect.objectContaining({ startInMs: AUTO_UPDATE_START_DELAY_MS }), "automatic update checks armed");
     });
   });
 
   // @req REL-UPD-08
-  it("automatic updates turned on later check at once; the e2e cadence hook shortens the interval", async () => {
+  it("automatic updates turned on after the launch delay check at once; the e2e cadence hook shortens the delay", async () => {
     const late = makeHarness({ realStartDelay: true });
     late.register();
     await flush();
@@ -1314,64 +1321,62 @@ describe("createDesktopUpdater — proactive checks and the update modal's choic
     const hooked = makeHarness({ realStartDelay: true });
     hooked.updater.setAutoUpdate(true);
     hooked.register();
-    await flush();
-    const hookedAtLaunch = checks(hooked);
     await vi.advanceTimersByTimeAsync(4_999);
     const hookedBefore = checks(hooked);
     await vi.advanceTimersByTimeAsync(1);
     const hookedAt5s = checks(hooked);
-    const counts = { lateArm, hookedAtLaunch, hookedBefore, hookedAt5s };
+    const counts = { lateArm, hookedBefore, hookedAt5s };
     console.log(`[updater-main:start-delay-late:counts] ${JSON.stringify(counts)}`);
     late.dump("start-delay-late:after");
     hooked.dump("start-delay-hook:after");
-    expect(counts).toEqual({ lateArm: 1, hookedAtLaunch: 1, hookedBefore: 1, hookedAt5s: 2 });
+    expect(counts).toEqual({ lateArm: 1, hookedBefore: 0, hookedAt5s: 1 });
   });
 
   // @req REL-UPD-08
-  it("a wake checks once the last automatic check is 5 minutes old", async () => {
+  it("a wake checks once the last automatic check is 30 minutes old", async () => {
     const h = makeHarness();
     h.updater.setAutoUpdate(true);
     h.register();
     await flush();
     const atStart = checks(h);
-    await vi.advanceTimersByTimeAsync(4 * MINUTE);
+    await vi.advanceTimersByTimeAsync(29 * MINUTE);
     h.updater.nudge("resume");
     await flush();
-    const resumeAt4 = checks(h);
+    const resumeAt29 = checks(h);
     await vi.advanceTimersByTimeAsync(MINUTE);
     h.updater.nudge("resume");
     await flush();
-    const resumeAt5 = checks(h);
-    const counts = { atStart, resumeAt4, resumeAt5 };
+    const resumeAt30 = checks(h);
+    const counts = { atStart, resumeAt29, resumeAt30 };
     console.log(`[updater-main:nudge:counts] ${JSON.stringify(counts)}`);
     h.dump("nudge:after");
     await checked(h, "nudge", () => {
-      expect(counts).toEqual({ atStart: 1, resumeAt4: 1, resumeAt5: 2 });
+      expect(counts).toEqual({ atStart: 1, resumeAt29: 1, resumeAt30: 2 });
       expect(h.logger.info).toHaveBeenCalledWith(expect.objectContaining({ trigger: "resume", gapMs: AUTO_UPDATE_MIN_GAP_MS }), "automatic update check skipped — checked recently");
     });
   });
 
   // @req REL-UPD-08
-  it("the window back in front checks only after the app was out of focus 5 minutes, never on a quick switch", async () => {
+  it("the window back in front checks only after the app was out of focus an hour, never on a quick switch", async () => {
     const h = makeHarness();
     h.updater.setAutoUpdate(true);
     h.register();
     await flush();
     const atStart = checks(h);
-    // Away 4 minutes: no check.
+    // Away 59 minutes: no check.
     h.updater.nudge("blur");
-    await vi.advanceTimersByTimeAsync(4 * MINUTE);
+    await vi.advanceTimersByTimeAsync(59 * MINUTE);
     h.updater.nudge("focus");
     await flush();
-    const away4 = checks(h);
-    // Away 5 minutes: check.
+    const away59 = checks(h);
+    // Away 60 minutes: check.
     h.updater.nudge("blur");
-    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
     h.updater.nudge("focus");
     await flush();
-    const away5 = checks(h);
-    // 5 minutes after that check (t=14m, before the 15-minute timer), a quick switch away and back never checks.
-    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    const away60 = checks(h);
+    // An hour after that check, a quick switch away and back (or between the app's windows) never checks.
+    await vi.advanceTimersByTimeAsync(61 * MINUTE);
     h.updater.nudge("blur");
     h.updater.nudge("focus");
     await flush();
@@ -1380,20 +1385,20 @@ describe("createDesktopUpdater — proactive checks and the update modal's choic
     h.updater.nudge("focus");
     await flush();
     const focusWithoutBlur = checks(h);
-    // Away 5 minutes (t=14m -> t=19m), crossing the 15-minute timer at t=15m: 4m later the 5-minute floor holds.
+    // Away an hour, but the 4-hour timer checked a minute ago: the 30-minute floor holds.
     h.updater.nudge("blur");
-    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
     const afterTimer = checks(h);
     h.updater.nudge("focus");
     await flush();
     const focusAfterTimer = checks(h);
-    const counts = { atStart, away4, away5, quickSwitch, focusWithoutBlur, afterTimer, focusAfterTimer };
+    const counts = { atStart, away59, away60, quickSwitch, focusWithoutBlur, afterTimer, focusAfterTimer };
     console.log(`[updater-main:focus-away:counts] ${JSON.stringify(counts)}`);
     h.dump("focus-away:after");
     await checked(h, "focus-away", () => {
-      expect(counts).toEqual({ atStart: 1, away4: 1, away5: 2, quickSwitch: 2, focusWithoutBlur: 2, afterTimer: 3, focusAfterTimer: 3 });
+      expect(counts).toEqual({ atStart: 1, away59: 1, away60: 2, quickSwitch: 2, focusWithoutBlur: 2, afterTimer: 3, focusAfterTimer: 3 });
       expect(h.logger.info).toHaveBeenCalledWith(
-        expect.objectContaining({ trigger: "focus", awayMs: 4 * MINUTE, minAwayMs: AUTO_UPDATE_FOCUS_GAP_MS }),
+        expect.objectContaining({ trigger: "focus", awayMs: 59 * MINUTE, minAwayMs: AUTO_UPDATE_FOCUS_GAP_MS }),
         "automatic update check skipped — not away long enough",
       );
       expect(h.logger.info).toHaveBeenCalledWith(expect.objectContaining({ trigger: "focus", awayMs: null }), "automatic update check skipped — not away long enough");
@@ -1403,16 +1408,16 @@ describe("createDesktopUpdater — proactive checks and the update modal's choic
   });
 
   // @req REL-UPD-08
-  it("the 15-minute timer counts from the last automatic check, so a wake just before it does not check twice", async () => {
+  it("the 4-hour timer counts from the last automatic check, so a wake just before it does not check twice", async () => {
     const h = makeHarness();
     h.updater.setAutoUpdate(true);
     h.register();
     await flush();
-    await vi.advanceTimersByTimeAsync(AUTO_UPDATE_INTERVAL_MS - 2 * MINUTE);
+    await vi.advanceTimersByTimeAsync(AUTO_UPDATE_INTERVAL_MS - 10 * MINUTE);
     h.updater.nudge("resume");
     await flush();
     const afterWake = checks(h);
-    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
     const afterTimer = checks(h);
     console.log(`[updater-main:nudge-timer:counts] ${JSON.stringify({ afterWake, afterTimer })}`);
     await checked(h, "nudge-timer", () => {

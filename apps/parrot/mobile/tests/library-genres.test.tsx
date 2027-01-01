@@ -78,7 +78,7 @@ vi.mock("../src/screens/art", () => ({ ParrotArt: "ParrotArt" }));
 vi.mock("../src/screens/AlbumGrid", () => ({ AlbumTile: "AlbumTile" }));
 vi.mock("../src/screens/SongListRow", () => ({ SongListRow: "SongListRow", songRowNames: () => [], songRowLinks: () => ({}), songKeptMark: () => null }));
 vi.mock("../src/screens/ui", () => ({ Body: "Body", ErrorText: "ErrorText" }));
-vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", usePageTop: () => 0, usePageBottom: () => 0 }));
+vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", usePageTop: () => 0 }));
 vi.mock("../src/screens/sky", () => ({ ParrotSky: "ParrotSky" }));
 
 import { buildParrotGenreIndex, buildParrotGenreLibrary } from "@space/parrot-core";

@@ -48,8 +48,6 @@ class SpaceUploadModule(private val context: ReactApplicationContext) : ReactCon
     private val recordWriter = Executors.newSingleThreadExecutor()
     /** Sealed pieces on their way out, by handle; JS frees each one once the server has it. */
     private val sealed = ConcurrentHashMap<String, ByteArray>()
-    /** Compressed libraries being opened, by handle. */
-    private val inflating = ConcurrentHashMap<String, Inflating>()
     private var picking: Pair<Int, Promise>? = null
     /** Shares that came while the app was open and that JS has not taken yet. */
     private val laterShares = mutableListOf<Intent>()
@@ -85,7 +83,6 @@ class SpaceUploadModule(private val context: ReactApplicationContext) : ReactCon
         workers.shutdown()
         recordWriter.shutdown()
         sealed.clear()
-        inflating.clear()
         onUiThread { if (serviceShown) UploadService.stop(context) }
         super.invalidate()
     }
@@ -216,44 +213,16 @@ class SpaceUploadModule(private val context: ReactApplicationContext) : ReactCon
         }
     }
 
-    /** Keeps a whole raw DEFLATE stream here to be opened a part at a time; resolves its handle. */
+    /** A whole raw DEFLATE stream opened; one that is damaged or cut short rejects. */
     @ReactMethod
-    fun inflateStart(base64: String, promise: Promise) = run(promise) {
-        val handle = UUID.randomUUID().toString()
-        inflating[handle] = Inflating(Base64.decode(base64, Base64.DEFAULT))
-        handle
-    }
-
-    /** The next opened part, or null after the last one; a stream that is damaged or cut short rejects. */
-    @ReactMethod
-    fun inflateNext(handle: String, promise: Promise) = run(promise) {
-        val stream = inflating[handle] ?: throw IllegalStateException("inflate_stream_gone")
-        val part = try {
-            stream.next(INFLATED_PART_BYTES)
-        } catch (error: Exception) {
-            inflating.remove(handle)?.close()
-            throw error
+    fun inflateRaw(base64: String, promise: Promise) = run(promise) {
+        val inflater = Inflater(true)
+        try {
+            val plain = InflaterInputStream(Base64.decode(base64, Base64.DEFAULT).inputStream(), inflater, 1 shl 16).readBytes()
+            Base64.encodeToString(plain, Base64.NO_WRAP)
+        } finally {
+            inflater.end()
         }
-        if (part == null) inflating.remove(handle)?.close()
-        part
-    }
-
-    private class Inflating(deflated: ByteArray) {
-        private val inflater = Inflater(true)
-        private val stream = InflaterInputStream(deflated.inputStream(), inflater, 1 shl 16)
-
-        fun next(size: Int): String? {
-            val part = ByteArray(size)
-            var filled = 0
-            while (filled < size) {
-                val read = stream.read(part, filled, size - filled)
-                if (read < 0) break
-                filled += read
-            }
-            return if (filled == 0) null else Base64.encodeToString(part, 0, filled, Base64.NO_WRAP)
-        }
-
-        fun close() = inflater.end()
     }
 
     // --- reading and sealing ---
@@ -403,7 +372,6 @@ class SpaceUploadModule(private val context: ReactApplicationContext) : ReactCon
         private const val TAG = "SpaceUpload"
         /** The level every app compresses the library at (LIB-FMT-07). */
         private const val LIBRARY_COMPRESSION_LEVEL = 6
-        private const val INFLATED_PART_BYTES = 2 * 1024 * 1024
         private const val PICK_FILES = 7411
         private const val PICK_FOLDER = 7412
         private const val TAKEN = "com.spacefleet.mobileupload.TAKEN"

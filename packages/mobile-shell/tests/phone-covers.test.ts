@@ -2,16 +2,15 @@
  * @test-id MOBILE-SHELL-PHONE-COVERS-001
  * @level unit
  * @req PAR-META-04[parrot]
- * @req UX-WAIT-07
  * @why PAR-META-04 / PAR-COPY-01: the phone shows an album's cover (the picture built into the music files) from the
  *   user's own sealed copy, downloaded and opened once, then kept as a file in the app's cache. Each tile asks for its
- *   own cover; a few downloads run at once whatever the number of tiles asking, the covers on the screen first
- *   (UX-WAIT-07), and a kept cover is answered at once (no fade). An album without a cover, or one whose cover cannot be had, keeps the drawn tile (null), and that
+ *   own cover; a few downloads run at once whatever the number of tiles asking, and a kept cover is answered at once
+ *   (no fade). An album without a cover, or one whose cover cannot be had, keeps the drawn tile (null), and that
  *   failure is tried again later. The download, the key and the file system are replaced; the rules are the real code.
  * @covers packages/mobile-shell/src/phone-app/covers.ts
  */
 import { describe, expect, it } from "vitest";
-import { ARTWORK_DOWNLOADS, type ArtworkPlace } from "@space/shared/artworkQueue";
+import { COVER_DOWNLOADS } from "@space/shared/coverCache";
 import { createPhoneCovers, phoneCoverFace, phoneCoverFileName } from "../src/phone-app/covers";
 
 const log = (message: string, data?: unknown) => console.info(`[MOBILE-SHELL-PHONE-COVERS-001] ${message}`, data === undefined ? "" : JSON.stringify(data));
@@ -24,10 +23,6 @@ const setup = (failing = new Set<string>(), maxBytes?: number) => {
   const crash = { during: null as string | null };
   let running = 0;
   let mostAtOnce = 0;
-  // How often the folder was listed; a listing ends when `held` does.
-  const listing: { count: number; held: Promise<void> } = { count: 0, held: Promise.resolve() };
-  // Covers whose download never ends.
-  const stuck = new Set<string>();
   const events: Array<[string, Record<string, unknown>]> = [];
   // When each file was last shown: a counter, so "more recent" needs no clock.
   const usedAt = new Map<string, number>();
@@ -61,13 +56,10 @@ const setup = (failing = new Set<string>(), maxBytes?: number) => {
       removeDir: async (dir) => {
         for (const path of [...written.keys()]) if (path.startsWith(`${dir}/`)) written.delete(path);
       },
-      list: async (dir) => {
-        listing.count += 1;
-        await listing.held;
-        return [...written.keys()]
+      list: async (dir) =>
+        [...written.keys()]
           .filter((path) => path.startsWith(`${dir}/`))
-          .map((path) => ({ name: path.slice(dir.length + 1), size: written.get(path)!.byteLength, usedAt: usedAt.get(path)! }));
-      },
+          .map((path) => ({ name: path.slice(dir.length + 1), size: written.get(path)!.byteLength, usedAt: usedAt.get(path)! })),
       touch: async (path) => {
         fileOps.push(`touch ${path}`);
         if (written.has(path)) usedAt.set(path, (clock += 1));
@@ -75,7 +67,6 @@ const setup = (failing = new Set<string>(), maxBytes?: number) => {
     },
     download: async (objectKey) => {
       downloads.push(objectKey);
-      if (stuck.has(objectKey)) return new Promise<Uint8Array>(() => undefined);
       running += 1;
       mostAtOnce = Math.max(mostAtOnce, running);
       // Let the other workers start their downloads before this one ends (no clock involved).
@@ -87,7 +78,7 @@ const setup = (failing = new Set<string>(), maxBytes?: number) => {
     open: async (sealed) => new TextEncoder().encode(new TextDecoder().decode(sealed).replace("sealed:", "picture:")),
     log: (event, payload) => events.push([event, payload]),
   });
-  return { covers, written, downloads, events, fileOps, crash, mostAtOnce: () => mostAtOnce, failing, stuck, listing };
+  return { covers, written, downloads, events, fileOps, crash, mostAtOnce: () => mostAtOnce, failing };
 };
 
 describe("phone album covers", () => {
@@ -123,7 +114,7 @@ describe("phone album covers", () => {
 
   it("answers every tile asking at once, a few downloads at a time, and null where there is none or it fails", async () => {
     const { covers, downloads, mostAtOnce, failing, events } = setup(new Set(["assets/broken"]));
-    const keys = ["assets/broken", null, ...Array.from({ length: 19 }, (_, i) => `assets/${i + 3}`), "assets/3"];
+    const keys = ["assets/broken", null, ...Array.from({ length: 9 }, (_, i) => `assets/${i + 3}`), "assets/3"];
     // Every tile on screen asks for its own picture in the same moment, as the grid's tiles do when they mount.
     const uris = await Promise.all(keys.map((key) => covers.uriFor(key)));
     log("uris", uris);
@@ -133,10 +124,10 @@ describe("phone album covers", () => {
     expect(uris[1]).toBeNull();
     expect(uris[2]).toBe("file:///cache/parrot-covers/assets_3.img");
     expect(uris.at(-1)).toBe(uris[2]);
-    expect(uris.filter(Boolean)).toHaveLength(20);
+    expect(uris.filter(Boolean)).toHaveLength(10);
     // One download per cover even when two tiles ask for the same one, never more than the limit at once.
     expect(downloads.filter((key) => key === "assets/3")).toHaveLength(1);
-    expect(mostAtOnce()).toBe(ARTWORK_DOWNLOADS);
+    expect(mostAtOnce()).toBe(COVER_DOWNLOADS);
     expect(events.some(([event, payload]) => event === "parrot.cover.failed" && payload.objectKey === "assets/broken")).toBe(true);
 
     // The failed cover is tried again on the next look.
@@ -158,52 +149,6 @@ describe("phone album covers", () => {
     expect(covers.kept(null)).toBeNull();
     expect(await covers.uriFor("assets/one")).toBe(uri);
     expect(downloads.filter((key) => key === "assets/one")).toHaveLength(1);
-  });
-
-  // @bugfix @regression-proof: after a long scroll through 1,385 books the covers on the screen stayed blank for 21.7 s
-  // on the emulator: every cover scrolled past was downloaded first.
-  it("downloads the covers on the screen first, and none for a tile that has gone", async () => {
-    const { covers, downloads, events } = setup();
-    const at = (row: number, onScreen: boolean) => (): ArtworkPlace => ({ onScreen, inRow: true, row, column: 0 });
-    // More tiles than download at once, asked for in the order they were scrolled past.
-    const gone = Array.from({ length: 20 }, (_, i) => covers.ask(`assets/gone-${i}`, at(i, false)));
-    const near = Array.from({ length: 10 }, (_, i) => covers.ask(`assets/near-${i}`, at(i, false)));
-    const below = covers.ask("assets/below", at(400, true));
-    const top = covers.ask("assets/top", at(100, true));
-    const playing = covers.uriFor("assets/playing");
-    for (const { leave } of gone) leave();
-    const uris = await Promise.all([playing, top.uri, below.uri, ...near.map(({ uri }) => uri)]);
-    log("order", { downloads });
-    expect(uris.every(Boolean)).toBe(true);
-    expect(downloads.slice(0, 3)).toEqual(["assets/playing", "assets/top", "assets/below"]);
-    expect(await Promise.all(gone.map(({ uri }) => uri))).toEqual(gone.map(() => null));
-    expect(downloads.filter((key) => key.includes("gone"))).toEqual([]);
-    expect(events.filter(([event]) => event === "parrot.cover.failed")).toEqual([]);
-    // Scrolled back to: asked for again, downloaded now.
-    expect(await covers.ask("assets/gone-0", at(100, true)).uri).toBe("file:///cache/parrot-covers/assets_gone-0.img");
-  });
-
-  it("answers a cover already in the folder while every download is stuck", async () => {
-    const { covers, written, stuck } = setup();
-    for (let i = 0; i < 30; i += 1) {
-      stuck.add(`assets/stuck-${i}`);
-      void covers.uriFor(`assets/stuck-${i}`);
-    }
-    written.set("/cache/parrot-covers/assets_kept.img", new Uint8Array([1]));
-    expect(await covers.uriFor("assets/kept")).toBe("file:///cache/parrot-covers/assets_kept.img");
-  });
-
-  // @bugfix @regression-proof: each cover waited for its own listing of a folder of more than 1,000 files.
-  it("shows covers without waiting for the folder to be trimmed, and lists it once for many covers", async () => {
-    const { covers, listing } = setup();
-    const { promise, resolve } = Promise.withResolvers<void>();
-    listing.held = promise;
-    const uris = await Promise.all(Array.from({ length: 30 }, (_, i) => covers.uriFor(`assets/${i}`)));
-    resolve();
-    for (let i = 0; i < 20; i += 1) await Promise.resolve();
-    log("listing", { count: listing.count });
-    expect(uris.every(Boolean)).toBe(true);
-    expect(listing.count).toBe(2);
   });
 
   it("forgets every kept cover on sign-out", async () => {
@@ -267,15 +212,11 @@ describe("phone album covers", () => {
     const k = (phase: string, data: unknown) => console.info(`[PARROT-MOBILE-COVERS-KEEP-001] phase=${phase}`, JSON.stringify(data));
     // Each opened picture is "picture:assets/x": 16 bytes, so two fit and a third does not.
     const { covers, written, downloads, events } = setup(new Set(), 40);
-    const trimmed = async () => {
-      for (let i = 0; i < 20; i += 1) await Promise.resolve();
-    };
     await covers.uriFor("assets/a");
     await covers.uriFor("assets/b");
     // "a" is shown once more, so "b" is now the least recently shown.
     await covers.uriFor("assets/a");
     await covers.uriFor("assets/c");
-    await trimmed();
     const files = [...written.keys()].sort();
     k("act", { files, events: events.map(([event]) => event) });
     expect(files).toEqual(["/cache/parrot-covers/assets_a.img", "/cache/parrot-covers/assets_c.img"]);
@@ -283,7 +224,6 @@ describe("phone album covers", () => {
     expect(covers.kept("assets/b")).toBeNull();
     expect(covers.kept("assets/a")).not.toBeNull();
     expect(await covers.uriFor("assets/b")).toBe("file:///cache/parrot-covers/assets_b.img");
-    await trimmed();
     k("assert", { downloads });
     expect(downloads).toEqual(["assets/a", "assets/b", "assets/c", "assets/b"]);
     expect(events.some(([event]) => event === "parrot.cover.dropped")).toBe(true);

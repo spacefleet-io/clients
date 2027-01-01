@@ -26,11 +26,11 @@ export const ParrotLibraryKeyStep = (props: Pick<PhoneLibraryKeyStepProps, "step
 };
 
 /**
- * After a sign-out once the setup is done: the same step, without the setup's numbering; between the status bar and the
- * home bar, as the setup's own key step (`SetupFlow`).
+ * After a sign-out once the setup is done: the same step, without the setup's numbering; below the status bar, as the
+ * setup's own key step (`SetupFlow`).
  */
 export const LibraryKeyScreen = () => (
-  <SafeAreaView style={{ flex: 1 }} edges={["top", "bottom"]}>
+  <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
     <ParrotLibraryKeyStep header={null} />
   </SafeAreaView>
 );

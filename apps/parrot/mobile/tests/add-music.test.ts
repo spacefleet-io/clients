@@ -263,8 +263,7 @@ describe("a song sent from the phone", () => {
     await publish([await send(song(`${TONES}/tone.mp3`))]);
     puts = [];
     encodes = 0;
-    const again = await send(song(`${TONES}/tone.mp3`));
-    expect(await publish([again])).toEqual({ alreadyThere: [again.id] });
+    await publish([await send(song(`${TONES}/tone.mp3`))]);
     expect(puts).toEqual([]);
     expect(encodes).toBe(0);
     expect(count("track_files WHERE light_copy = 0")).toBe(1);
@@ -301,7 +300,7 @@ describe("adding sent songs to the library", () => {
     const handlers = createAddMusicHandlers(deps);
     // The other device added the same song while this one was publishing.
     conflict = apply;
-    expect(await publish([first, twin], handlers)).toEqual({ alreadyThere: ["twin"] });
+    await publish([first, twin], handlers);
     await publish([first], handlers);
     expect(count("tracks")).toBe(1);
     expect(count("track_files")).toBe(2);

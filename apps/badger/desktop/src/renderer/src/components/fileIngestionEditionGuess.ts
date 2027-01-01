@@ -11,79 +11,26 @@ export const EDITION_MATCH_SECONDS = 60;
 /** A length further than this from every edition's is a new edition. */
 export const EDITION_NEW_SECONDS = 15 * 60;
 
-/** Cut words a file name or container title may carry, with their edition names. Longer phrases first. */
+/** Cut words a file name may carry, with their edition names. Longer phrases first, so "Final Cut" wins over "Cut". */
 const CUT_WORDS: ReadonlyArray<{ name: string; pattern: RegExp }> = [
   { name: "Director's Cut", pattern: /directors?'?s? cut/ },
   { name: "Final Cut", pattern: /final cut/ },
   { name: "Special Edition", pattern: /special edition/ },
-  { name: "Collector's Edition", pattern: /collectors?'?s? edition/ },
-  { name: "Rogue Cut", pattern: /rogue cut/ },
-  { name: "Snyder Cut", pattern: /snyder cut/ },
-  { name: "Assembly Cut", pattern: /assembly cut/ },
-  { name: "Open Matte", pattern: /open matte/ },
-  { name: "Alternate Cut", pattern: /alternat(?:e|ive) (?:cut|edition|ending)/ },
-  { name: "Theatrical", pattern: /theatrical(?: cut| edition| version| release)?/ },
-  { name: "Extended", pattern: /extended(?: cut| edition| version)?/ },
-  { name: "Unrated", pattern: /unrated(?: cut| edition| version)?/ },
-  { name: "Uncut", pattern: /uncut(?: edition| version)?/ },
-  { name: "Ultimate", pattern: /ultimate(?: cut| edition)?/ },
-  { name: "Redux", pattern: /redux/ },
-  { name: "Workprint", pattern: /workprint/ },
-  { name: "Roadshow", pattern: /roadshow(?: cut| edition| version)?/ },
-  { name: "IMAX", pattern: /imax(?: edition| enhanced)?/ },
+  { name: "Theatrical", pattern: /theatrical/ },
+  { name: "Extended", pattern: /extended/ },
+  { name: "Unrated", pattern: /unrated/ },
+  { name: "Uncut", pattern: /uncut/ },
+  { name: "Ultimate", pattern: /ultimate/ },
 ];
 
-const VIDEO_EXT = /\.(?:mkv|mp4|avi|mov|m4v|wmv|webm|ts|m2ts)$/i;
-const EXPLICIT_EDITION_TAG = /\{edition-([^}]+)\}/i;
-
-const normalizeCutText = (value: string) =>
-  value
-    .toLowerCase()
-    .replace(/[._\-()[\]{}:,!?]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-const matchCutWord = (normalized: string): string | null => {
-  if (!normalized) return null;
-  const words = ` ${normalized} `;
+/** The cut a file name names, or null. Only the base name counts; dots, dashes and underscores read as spaces. */
+export const readCutName = (fileName: string): string | null => {
+  const base = fileName.split(/[\\/]/).pop() ?? fileName;
+  const words = ` ${base.toLowerCase().replace(/[._\-()[\]]+/g, " ").replace(/\s+/g, " ").trim()} `;
   for (const cut of CUT_WORDS) {
     if (new RegExp(` ${cut.pattern.source} `).test(words)) return cut.name;
   }
   return null;
-};
-
-const readCutFromSource = (source: string, normalizedTitle: string | null): string | null => {
-  const explicit = EXPLICIT_EDITION_TAG.exec(source);
-  if (explicit) {
-    const raw = explicit[1]?.trim() ?? "";
-    if (raw) return matchCutWord(normalizeCutText(raw)) ?? raw;
-  }
-  let normalized = normalizeCutText(source);
-  if (normalizedTitle) {
-    const escapedTitle = normalizedTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    normalized = normalized
-      .replace(new RegExp(`(^| )${escapedTitle}(?= |$)`), "$1")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-  return matchCutWord(normalized);
-};
-
-export type ReadCutNameOptions = {
-  /** Container metadata title (e.g. ffprobe `format.tags.title`), checked only when the file name names no cut. */
-  containerTitle?: string | null;
-  /** Matched movie or show title, stripped before scanning so titles like "Uncut Gems" do not false-positive. */
-  mediaTitle?: string | null;
-};
-
-/** The cut a file name (or its container title fallback) names, or null. Only the base name counts. */
-export const readCutName = (fileName: string, options?: ReadCutNameOptions): string | null => {
-  const base = (fileName.split(/[\\/]/).pop() ?? fileName).replace(VIDEO_EXT, "");
-  const normalizedTitle = options?.mediaTitle ? normalizeCutText(options.mediaTitle) || null : null;
-  const fromName = readCutFromSource(base, normalizedTitle);
-  if (fromName) return fromName;
-  const containerTitle = options?.containerTitle?.trim();
-  return containerTitle ? readCutFromSource(containerTitle, normalizedTitle) : null;
 };
 
 export type EditionGuessCandidate = {
@@ -106,13 +53,11 @@ const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 
 export const guessEdition = (input: {
   fileName: string;
-  containerTitle?: string | null;
-  mediaTitle?: string | null;
   durationSeconds: number | null;
   editions: ReadonlyArray<EditionGuessCandidate>;
 }): EditionGuess => {
   const { editions, durationSeconds } = input;
-  const cut = readCutName(input.fileName, { containerTitle: input.containerTitle, mediaTitle: input.mediaTitle });
+  const cut = readCutName(input.fileName);
   if (editions.length === 0) return { kind: "first", name: cut ?? "" };
 
   if (cut) {

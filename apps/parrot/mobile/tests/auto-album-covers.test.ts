@@ -33,7 +33,7 @@ vi.mock("react-native-fs", () => ({
     DocumentDirectoryPath: "/data/app/files",
     CachesDirectoryPath: "/data/app/cache",
     mkdir: async () => undefined,
-    appendFile: async () => undefined,
+    writeFile: async () => undefined,
     unlink: async () => undefined,
     moveFile: async () => undefined,
     exists: async () => false,

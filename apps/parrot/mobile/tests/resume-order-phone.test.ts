@@ -49,7 +49,7 @@ vi.mock("../src/lib/library", () => ({
   coverUri: async () => null,
   keptCoverUri: () => null,
 }));
-vi.mock("../src/lib/kept", () => ({ keptFileIdFor: () => null, keptLayout: (file: unknown) => file }));
+vi.mock("../src/lib/kept", () => ({ keptFileIdFor: () => null }));
 vi.mock("../src/lib/streamSlot", () => ({ acquireStream: async () => "play", releaseStream: async () => undefined }));
 
 import { itemOrder, playTracks } from "../src/lib/playback";

@@ -5,7 +5,7 @@
  * `packages/book-reader/vendor/foliate-js/LICENSE`). A file is untrusted: each size and number it declares is checked.
  */
 import { unzlibSync } from "fflate";
-import { authorNames, cleanName, descriptionOf, isbnOf, LockedBookError, MAX_DESCRIPTION_CHARS, plainText, sortName, type BookInfo } from "./bookInfo";
+import { authorNames, cleanName, isbnOf, LockedBookError, MAX_DESCRIPTION_CHARS, plainText, sortName, type BookInfo } from "./bookInfo";
 import { DamagedMobiError, isNamed, u16, u32, u8 } from "./mobiData";
 import { textUnpacker, withoutTrailing } from "./mobiText";
 
@@ -150,7 +150,7 @@ const readInfo = (part: MobiPart, name: string, language: string | null): BookIn
     publisher: named(101)[0] ?? null,
     publishedYear: year >= 1000 ? year : null,
     isbn: named(104).map(isbnOf).find(Boolean) ?? null,
-    description: descriptionOf(part.about(103)[0] ?? ""),
+    description: plainText((part.about(103)[0] ?? "").slice(0, MAX_DESCRIPTION_CHARS)) || null,
   };
 };
 

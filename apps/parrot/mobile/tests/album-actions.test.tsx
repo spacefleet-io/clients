@@ -118,7 +118,7 @@ vi.mock("../src/screens/SongSortSheet", () => ({
   usePageSongSort: () => ({ order: null, songFields: [], sort: <T,>(items: readonly T[]) => [...items] }),
 }));
 vi.mock("../src/screens/sky", () => ({ ParrotSky: ({ children }: { children: unknown }) => children }));
-vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", usePageTop: () => 120, usePageBottom: () => 0 }));
+vi.mock("../src/screens/pageBack", () => ({ PageBackButton: "PageBackButton", usePageTop: () => 120 }));
 vi.mock("../src/lib/library", () => ({ listAlbumTracks: async () => [], listAlbumTracklist: async () => null, albumHeader: async () => null }));
 vi.mock("../src/state/session", () => ({ useSession: () => ({ library: { status: "ready", error: null, version: 3 } }) }));
 vi.mock("../src/state/manage", () => ({

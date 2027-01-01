@@ -23,6 +23,4 @@ android {
 
 dependencies {
     implementation("com.facebook.react:react-android")
-    // JVM unit tests of the copies of shared files (src/test): `./gradlew :space_mobile-upload:testDebugUnitTest`.
-    testImplementation("junit:junit:4.13.2")
 }

@@ -3,14 +3,10 @@ import { constants, deflateRawSync, inflateRawSync } from "node:zlib";
 import { fflateCodec } from "@space/mobile-shell/libraryOps";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const calls = vi.hoisted(() => ({ parts: [] as { plain: number; last: boolean }[], opened: [] as number[] }));
-const phone = vi.hoisted(() => ({ OS: "android" }));
-/** Android's streams being opened, by handle. */
-const opening = vi.hoisted(() => new Map<string, Buffer>());
+const calls = vi.hoisted(() => ({ parts: [] as { plain: number; last: boolean }[] }));
 /** The phone's native half as both systems build it: zlib level 6, a sync flush after every part but the last. */
 vi.mock("react-native", () => ({
   NativeEventEmitter: class {},
-  Platform: phone,
   NativeModules: {
     SpaceUpload: {
       deflateRaw: async (base64: string, last: boolean) => {
@@ -19,18 +15,6 @@ vi.mock("react-native", () => ({
         return deflateRawSync(plain, { level: 6, finishFlush: last ? constants.Z_FINISH : constants.Z_SYNC_FLUSH }).toString("base64");
       },
       inflateRaw: async (base64: string) => inflateRawSync(Buffer.from(base64, "base64")).toString("base64"),
-      inflateStart: async (base64: string) => {
-        opening.set("stream", inflateRawSync(Buffer.from(base64, "base64")));
-        return "stream";
-      },
-      inflateNext: async (handle: string) => {
-        const rest = opening.get(handle)!;
-        if (rest.length === 0) return null;
-        const part = rest.subarray(0, 2 * 1024 * 1024);
-        opening.set(handle, rest.subarray(part.length));
-        calls.opened.push(part.length);
-        return part.toString("base64");
-      },
     },
   },
 }));
@@ -47,8 +31,6 @@ const MB = 1024 * 1024;
 
 beforeEach(() => {
   calls.parts = [];
-  calls.opened = [];
-  phone.OS = "android";
 });
 
 describe("the phone's library compression", () => {
@@ -63,10 +45,6 @@ describe("the phone's library compression", () => {
       // The computer apps read it with zlib, older phone apps and the website with fflate.
       expect(inflateRawSync(deflated).equals(plain)).toBe(true);
       expect(Buffer.from(fflateCodec.inflateRaw(deflated)).equals(plain)).toBe(true);
-      expect(Buffer.from(await nativeDeflateCodec.inflateRaw(deflated)).equals(plain)).toBe(true);
-      expect(Math.max(0, ...calls.opened)).toBeLessThanOrEqual(2 * MB);
-      expect(calls.opened.reduce((sum, part) => sum + part, 0)).toBe(size);
-      phone.OS = "ios";
       expect(Buffer.from(await nativeDeflateCodec.inflateRaw(deflated)).equals(plain)).toBe(true);
     },
   );

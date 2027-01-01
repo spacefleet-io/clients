@@ -30,7 +30,7 @@ vi.mock("react-native-fs", () => ({
     DocumentDirectoryPath: "/data/app/files",
     CachesDirectoryPath: "/data/app/cache",
     mkdir: async () => undefined,
-    appendFile: async () => undefined,
+    writeFile: async () => undefined,
     unlink: async () => undefined,
     moveFile: async () => undefined,
     exists: async () => false,
@@ -162,7 +162,7 @@ describe("the phone's album lists", () => {
     // A tile then asks for its own (small) picture through the screens' cover source; the list does not wait for it.
     const source = phoneCoverSource();
     expect(source).not.toBeNull();
-    void source!.ask(parrotCoverThumbKey(albums[1]!)!, () => ({ onScreen: true, inRow: true, row: 0, column: 0 }));
+    void source!.uriFor(parrotCoverThumbKey(albums[1]!));
     // A second tile with the same album shares the download.
     void coverUri("assets/small-new");
     await vi.waitFor(() => expect(state.downloads).toEqual(["assets/small-new"]));

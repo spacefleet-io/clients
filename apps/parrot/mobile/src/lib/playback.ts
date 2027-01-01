@@ -27,7 +27,7 @@ import {
   type TrackRow,
 } from "@space/parrot-core";
 import { chunkedFile, coverUri, keptCoverUri, trackFiles } from "./library";
-import { keptFileIdFor, keptLayout } from "./kept";
+import { keptFileIdFor } from "./kept";
 import { activeProfileId } from "./activeProfile";
 import { acquireStream, releaseStream } from "./streamSlot";
 import { noteHelloPlay } from "@space/shared/dailyHello";
@@ -324,8 +324,7 @@ const queueItems = async (input: {
     if (mode === "online" && !keptFileId) streamed = true;
     // Each queue entry has its own key, so its copy can be settled before it plays without touching the others.
     const key = `${track.id}~${++queueKeyCounter}`;
-    const stored = await withStep("chunked_file", chunkedFile(file));
-    const layout = kept ? keptLayout(stored) : stored;
+    const layout = await withStep("chunked_file", chunkedFile(file));
     const url = await withStep("register", MediaProxy.registerChunkedFile({ ...layout, id: key }));
     holdEntry(key, layout);
     // Where it plays from, for the lag report (PLAY-LAG-01): the copy kept on the phone, or the account's storage.
