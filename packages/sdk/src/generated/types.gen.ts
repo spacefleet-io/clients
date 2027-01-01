@@ -8164,7 +8164,7 @@ export type CountWebsitePageViewData = {
         /**
          * The page shown, without its language.
          */
-        page: 'home' | 'pricing' | 'badger' | 'parrot' | 'downloads' | 'downloads/kodi' | 'downloads/jellyfin' | 'start' | 'key-storage' | 'developers/api' | 'report' | 'support' | 'help' | 'help/first-films' | 'help/first-music' | 'help/sign-in-phone-tv' | 'help/media-library-key' | 'help/storage' | 'help/fix-problems' | 'signup' | 'legal-notice' | 'privacy' | 'terms' | 'account-deletion' | 'security' | 'security-acknowledgments';
+        page: 'home' | 'pricing' | 'badger' | 'parrot' | 'downloads' | 'downloads/kodi' | 'downloads/jellyfin' | 'start' | 'key-storage' | 'developers/api' | 'report' | 'support' | 'help' | 'help/first-films' | 'help/first-music' | 'help/sign-in-phone-tv' | 'help/media-library-key' | 'help/storage' | 'help/fix-problems' | 'help/get-films-and-music' | 'help/profiles' | 'help/video-quality' | 'help/subtitles' | 'help/playlists' | 'help/leave' | 'help/tv-shows' | 'help/offline' | 'help/find-and-tag' | 'help/your-devices' | 'help/privacy' | 'help/plans' | 'help/phone-to-tv' | 'help/many-files' | 'help/lyrics' | 'help/correct-details' | 'signup' | 'legal-notice' | 'privacy' | 'terms' | 'account-deletion' | 'security' | 'security-acknowledgments';
         /**
          * The host name of the site that linked to the page, never its path.
          */

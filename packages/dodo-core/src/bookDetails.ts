@@ -1,5 +1,6 @@
 /** What a book's own page adds to the shelf: its description, and what its audiobook says of itself (DODO-LIB-03, DODO-META-02). */
 import type { BookAudio } from "@space/dodo-library-db-definition";
+import { withoutGarbledLetters, withoutMarkdown } from "./descriptionText";
 
 export type AudiobookDetails = Pick<BookAudio, "narrators" | "durationMs" | "parts" | "chapters">;
 export type BookDetails = { description: string | null; audiobook: AudiobookDetails | null };
@@ -22,7 +23,8 @@ export const NO_BOOK_DETAILS: BookDetails = { description: null, audiobook: null
 export const bookDetailsOf = (row: BookDetailsRow | undefined): BookDetails =>
   row
     ? {
-        description: row.description,
+        // Books added by an app that kept the signs are shown without them too.
+        description: row.description && (withoutMarkdown(withoutGarbledLetters(row.description)) || null),
         audiobook:
           row.narrators === null
             ? null

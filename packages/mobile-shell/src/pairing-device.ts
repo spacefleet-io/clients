@@ -1,4 +1,4 @@
-// The name a phone gives itself when it asks to be paired (ACCT-PAIR-05): "Badger (Pixel 8)", "Parrot (iPhone)". The
+// The name a phone gives itself when it asks to be paired (ACCT-PAIR-05): "Badger (Pixel 8)", "Parrot (iPad)". The
 // approver reads "<App> on <name> wants to sign in", so the name says which app asks and on which phone.
 import { Platform } from "react-native";
 import { clampDeviceName } from "@space/pairing-crypto";
@@ -13,11 +13,11 @@ export const phoneDeviceName = (app: PhonePairingAppName, model: string | null |
   return clampDeviceName(shown ? `${app} (${shown})` : fallback, fallback);
 };
 
-/** Android's `Build.MODEL` ("Pixel 8", "ONEPLUS A6003"); "iPhone" on iOS, which does not tell the model. */
+/** Android's `Build.MODEL` ("Pixel 8", "ONEPLUS A6003"); "iPhone" or "iPad" on iOS, which does not tell the model. */
 export const phoneModel = (): string | null => {
   const constants = Platform.constants as unknown as Record<string, unknown>;
   if (typeof constants.Model === "string") return constants.Model;
-  return Platform.OS === "ios" ? "iPhone" : null;
+  return Platform.OS === "ios" ? (Platform.isPad ? "iPad" : "iPhone") : null;
 };
 
 /** This phone's pairing name for `app`. */

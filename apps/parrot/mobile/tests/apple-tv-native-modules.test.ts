@@ -7,10 +7,12 @@
  *   a pod whose podspec declares no tvOS platform, and the JS that needs it then dies at launch (Badger's Apple TV hit
  *   this with react-native-quick-base64 on 2026-11-13, MOBILE-APPLE-TV-NATIVE-MODULES-001). So every native dependency
  *   the TV keeps must declare tvOS in its podspec: AudioPlayback, MediaProxy, MediaVolume and the community modules.
+ *   And the phone and the TV run the same JavaScript, so each file that loads a module the TV leaves out is listed here
+ *   with what keeps the TV off it: on release run 108035 the library was opened through one that was not.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const mobile = resolve(__dirname, "..");
@@ -65,13 +67,77 @@ function podspecSupportsTvos(podspec: string): boolean {
   return !restricts || /:tvos\b|\btvos\s*:|\.tvos\.deployment_target\b/.test(podspec);
 }
 
+const shell = resolve(mobile, "../../../packages/mobile-shell");
+const upload = resolve(mobile, "../../../packages/mobile-upload");
+
+/** A module's `import`, `export … from`, `import()` and `require()` specifiers, without the type-only ones. */
+const valueImports = (source: string): string[] =>
+  [...source.matchAll(/^(?:import|export)\s(?!type\b)(?:[^"';]*?\sfrom\s+)?["']([^"']+)["']|\b(?:import|require)\(\s*["']([^"']+)["']/gm)].map((match) => (match[1] ?? match[2]) as string);
+
+/** Whether a source file of a package loads React Native's `NativeModules`, itself or through its own files. */
+function loadsNativeModules(file: string, seen = new Set<string>()): boolean {
+  if (seen.has(file)) return false;
+  seen.add(file);
+  const source = readFileSync(file, "utf8");
+  if (/\bNativeModules\b/.test(source)) return true;
+  return valueImports(source)
+    .filter((specifier) => specifier.startsWith("."))
+    .some((specifier) => {
+      const base = resolve(dirname(file), specifier);
+      const path = [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts")].find((candidate) => /\.tsx?$/.test(candidate) && existsSync(candidate));
+      if (!path) throw new Error(`${file}: ${specifier} not found`);
+      return loadsNativeModules(path, seen);
+    });
+}
+
+const uploadExports = (JSON.parse(readFileSync(join(upload, "package.json"), "utf8")) as { exports: Record<string, string> }).exports;
+
+/** Whether importing `specifier` needs a module the TV leaves out; `@space/mobile-upload` also has entries in plain JavaScript. */
+function needsExcluded(specifier: string, excluded: string[]): boolean {
+  const name = excluded.find((candidate) => specifier === candidate || specifier.startsWith(`${candidate}/`));
+  if (!name) return false;
+  if (name !== "@space/mobile-upload") return true;
+  const entry = uploadExports[`.${specifier.slice(name.length)}`];
+  if (!entry) throw new Error(`${specifier} is not an entry of ${name}`);
+  return loadsNativeModules(join(upload, entry));
+}
+
+/** The app's own source and the shell's, as `<file> -> <module the TV leaves out>`. */
+const excludedImports = (excluded: string[]): string[] =>
+  [join(mobile, "src"), join(shell, "src")].flatMap((root) =>
+    readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+      .flatMap((file) =>
+        valueImports(readFileSync(join(root, file), "utf8"))
+          .filter((specifier) => needsExcluded(specifier, excluded))
+          .map((specifier) => `${relative(resolve(mobile, "../../.."), join(root, file))} -> ${specifier}`),
+      ),
+  );
+
+/** What keeps the Apple TV from calling each of them. */
+const KEPT_OFF_THE_TV: Record<string, string> = {
+  "apps/parrot/mobile/src/lib/libraryCodec.ts -> @space/mobile-upload/deflate": "the Apple TV takes the JavaScript codec",
+  "apps/parrot/mobile/src/lib/coverCopies.ts -> @bam.tech/react-native-image-resizer": "no picture pass runs on the Apple TV and its conversion saves no cover; the rest is editing, which a TV has not",
+  "apps/parrot/mobile/src/lib/addMusicPictures.ts -> @bam.tech/react-native-image-resizer": "adding music is the phone's (PAR-UP-17)",
+  "apps/parrot/mobile/src/lib/addMusicAccount.ts -> @space/mobile-upload": "adding music is the phone's (PAR-UP-17)",
+  "apps/parrot/mobile/src/lib/addMusicWiring.ts -> @space/mobile-upload": "adding music is the phone's (PAR-UP-17)",
+  "apps/parrot/mobile/src/state/addMusic.tsx -> @space/mobile-upload": "adding music is the phone's (PAR-UP-17)",
+  "apps/parrot/mobile/src/state/manage.tsx -> react-native-image-picker": "editing is the phone's (PAR-TV-01)",
+  "packages/mobile-shell/src/pairing-approve/qrScanner.ts -> react-native-camera-kit": "a TV shows the code, the phone scans it",
+};
+
+/** The modules the iPhone app links and the Apple TV app leaves out. */
+function tvOnlyExcluded(): string[] {
+  const phone = new Set(iosExcluded(rnConfig(false)));
+  return iosExcluded(tvConfig())
+    .filter((name) => !phone.has(name))
+    .sort();
+}
+
 describe("the Parrot Apple TV target links every native module its JS needs", () => {
   it("leaves out of the TV only the camera, photo picker, image resizer and music upload, beyond what the iPhone leaves out", () => {
-    const phone = new Set(iosExcluded(rnConfig(false)));
-    const tvOnly = iosExcluded(tvConfig())
-      .filter((name) => !phone.has(name))
-      .sort();
-    console.info("[parrot-apple-tv-native-modules] excluded from tvOS only:", tvOnly.join(", "), "| also from iOS:", [...phone].join(", "));
+    const tvOnly = tvOnlyExcluded();
+    console.info("[parrot-apple-tv-native-modules] excluded from tvOS only:", tvOnly.join(", "));
     // Music is added from the phone or the computer, never from a TV (PAR-UP-17).
     expect(tvOnly).toEqual([
       "@bam.tech/react-native-image-resizer",
@@ -79,6 +145,13 @@ describe("the Parrot Apple TV target links every native module its JS needs", ()
       "react-native-camera-kit",
       "react-native-image-picker",
     ]);
+  });
+
+  it("@bugfix @regression-proof every file that loads a module the TV leaves out is known to stay off it", () => {
+    const found = excludedImports(tvOnlyExcluded()).sort();
+    console.info("[parrot-apple-tv-native-modules] loads a module the TV leaves out:", found.join(", "));
+    // A new line here: give the Apple TV another way, or keep it away from that code, then say how in KEPT_OFF_THE_TV.
+    expect(found).toEqual(Object.keys(KEPT_OFF_THE_TV).sort());
   });
 
   it("every podspec dependency the TV keeps declares tvOS", () => {

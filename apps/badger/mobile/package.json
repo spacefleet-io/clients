@@ -58,7 +58,7 @@
     "fflate": "^0.8.4",
     "franc": "^6.2.0",
     "i18next": "^27.2.17",
-    "lucide-react-native": "^1.97.0",
+    "lucide-react-native": "^1.98.0",
     "qrcode": "^1.5.4",
     "react": "19.3.1",
     "react-compiler-runtime": "^1.0.0",

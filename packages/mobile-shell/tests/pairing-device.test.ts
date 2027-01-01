@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-const platform = vi.hoisted(() => ({ OS: "android", constants: { Model: "Pixel 8" } as Record<string, unknown> }));
+const platform = vi.hoisted(() => ({ OS: "android", isPad: false, constants: { Model: "Pixel 8" } as Record<string, unknown> }));
 vi.mock("react-native", () => ({ Platform: platform }));
 
 import { currentPhoneDeviceName, phoneDeviceName } from "../src/pairing-device";
@@ -24,5 +24,12 @@ describe("phone pairing name", () => {
     platform.OS = "ios";
     platform.constants = {};
     expect(currentPhoneDeviceName("Parrot")).toBe("Parrot (iPhone)");
+  });
+
+  it("[pair-device-name-3] says iPad on an iPad @bugfix @regression-proof", () => {
+    platform.OS = "ios";
+    platform.isPad = true;
+    platform.constants = {};
+    expect(currentPhoneDeviceName("Dodo")).toBe("Dodo (iPad)");
   });
 });

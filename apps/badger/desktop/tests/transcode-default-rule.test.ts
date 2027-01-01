@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { FALLBACK_COPY_MIN_CORES, FALLBACK_COPY_MIN_RAM_GB, decideFallbackCopy, type TranscodeHardware } from "@space/shared/transcodeHardware";
 import { applyFallbackCopyToFormats, applyFallbackCopyToOutputs, formatTranscodeDefaultLog } from "../src/shared/transcodeDefault";
 import { DEFAULT_TRANSCODE_OUTPUTS } from "../src/shared/labQueueShared";
-import { QUALITY_ORDER, defaultCodecForQuality } from "../src/shared/quality";
+import { QUALITY_ORDER, defaultCodecForQuality } from "@space/ingest-core/quality";
 
 const P = "[transcode-default-rule]";
 

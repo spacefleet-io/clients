@@ -2,6 +2,8 @@
  * @test-id DODO-CORE-READING-001
  * @level unit
  * @req DODO-LISTEN-01[dodo]
+ * @req DODO-LIB-02[dodo]
+ * @req DODO-LIB-13[dodo]
  * @req DODO-OFFL-01[dodo]
  * @req DODO-OFFL-04[dodo]
  * @req DODO-SYNC-01[dodo]
@@ -14,8 +16,9 @@
  */
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { dodoLibraryMigrationStatements } from "@space/dodo-library-db-definition";
-import { type BookChunkRow, bookChunksSql, bookFilesOf, type BookReadingOptions, createBookReading } from "../src/reading";
+import { type ComicPageList, dodoLibraryMigrationStatements, dodoOpStatements } from "@space/dodo-library-db-definition";
+import { pageListOps, type PageListRow, pageListRowsSql } from "../src/pageList";
+import { type BookChunkRow, bookChunksSql, bookFilesOf, type BookReadingOptions, createBookReading, finishedBooks } from "../src/reading";
 
 const SIZE = 30;
 const library = () => {
@@ -86,6 +89,11 @@ const device = (options: Partial<BookReadingOptions> = {}, db = library(), reach
         books: new Map([["both", "both"], ["spoken", "both"], ["sound", "sound"]]),
       }),
       editRecords: async () => {},
+      keepPageList: async (fileId, pageList) => {
+        const { sql, params } = pageListRowsSql(fileId);
+        const ops = pageListOps(db.prepare(sql).all(...params) as PageListRow[], pageList);
+        for (const op of ops) for (const { sql, params } of dodoOpStatements(op)) db.prepare(sql).run(...params);
+      },
     },
     download: async (_token, key) => {
       downloads.push(key);
@@ -165,11 +173,80 @@ test("a book opened at its own place, or alone, has no other version to match", 
 });
 
 // @req DODO-FMT-13[dodo]
+test("a book is read once its end is reached, for the profile that reads, and no longer when it is started again", async () => {
+  const { reading } = device({}, library(), { fileId: "text", fraction: 0.985 });
+  await reading.load();
+  const read = async () => [...finishedBooks(await reading.places())];
+  expect(await reading.places()).toMatchObject([{ bookId: "both", fraction: 0.985 }]);
+  expect(await read()).toEqual([]);
+  await reading.open("both");
+  reading.move({ cfi: "end", fraction: 0.99 });
+  expect(await read()).toEqual(["both"]);
+  reading.move({ cfi: "start", fraction: 0 });
+  expect(await read()).toEqual([]);
+  await reading.close();
+  const nobody = device({ profileId: () => null }).reading;
+  await nobody.load();
+  expect(await nobody.places()).toEqual([]);
+});
+
 test("a comic opens with the list of its pages, and any other book without one", async () => {
   const { reading } = device();
   await reading.load();
   expect(await reading.open("comic")).toMatchObject({ ok: true, pageList: "[1]" });
   expect(await reading.open("both")).toMatchObject({ ok: true, pageList: null });
+});
+
+const FOUND: ComicPageList = { rightToLeft: true, files: [[4, 10], [4, 10]], pages: [1, 0] };
+const unlisted = () => {
+  const db = library();
+  db.run("DELETE FROM comic_pages");
+  return db;
+};
+const contentsOf = (db: Database) => ["books", "book_files", "book_file_chunks", "audiobooks"].map((table) => db.prepare(`SELECT * FROM ${table} ORDER BY 1, 2`).all());
+
+// @req DODO-FMT-13[dodo]
+test("the pages found while a comic without a list is read are kept, the comic and its pieces as they were", async () => {
+  const db = unlisted();
+  const before = contentsOf(db);
+  const { reading } = device({}, db);
+  await reading.load();
+  expect(await reading.open("comic")).toMatchObject({ ok: true, pageList: null });
+  await reading.keepPageList(FOUND);
+  await reading.close();
+  expect(contentsOf(db)).toEqual(before);
+  const again = await reading.open("comic");
+  expect(again.ok && JSON.parse(again.pageList!)).toEqual(FOUND);
+});
+
+// @req DODO-FMT-13[dodo]
+test("no list is kept that cannot be the comic's, replaces one, or comes for a comic that was closed or deleted", async () => {
+  const kept = (db: Database) => db.prepare("SELECT book_file_id, pages FROM comic_pages").all();
+  const db = unlisted();
+  const { reading } = device({}, db);
+  await reading.load();
+  await reading.open("comic");
+  for (const wrong of [null, "[1]", { ...FOUND, files: [[4, 10], [4, SIZE]] }, { ...FOUND, files: [[-4, 10], [4, 10]] }, { ...FOUND, pages: [] }, { ...FOUND, pages: [0, 0] }, { ...FOUND, pages: [2] }]) {
+    await reading.keepPageList(wrong);
+  }
+  expect(kept(db)).toEqual([]);
+  await reading.close();
+  await reading.keepPageList(FOUND);
+  expect(kept(db)).toEqual([]);
+
+  await reading.open("comic");
+  db.run("DELETE FROM book_file_chunks WHERE book_file_id = 'pages'");
+  db.run("DELETE FROM book_files WHERE id = 'pages'");
+  await reading.keepPageList(FOUND);
+  expect(kept(db)).toEqual([]);
+  expect(db.prepare("SELECT id FROM book_files WHERE id = 'pages'").all()).toEqual([]);
+
+  const listed = library();
+  const other = device({}, listed);
+  await other.reading.load();
+  await other.reading.open("comic");
+  await other.reading.keepPageList(FOUND);
+  expect(kept(listed)).toEqual([{ book_file_id: "pages", pages: "[1]" }]);
 });
 
 test("a book's two versions are saved, and given up, each on its own", async () => {

@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { audiobookHash, describeAudio, joinAudioParts, NotAnAudiobookError, partFailure, readAudioCover, type AudioFormat, type DescribedAudio } from "@space/dodo-core/audio";
-import { dodoBookIds, newBookOps } from "@space/dodo-core/bookOps";
+import { dodoBookIds, FILE_LANGUAGE_SQL, type FileLanguageRow, languageFixOps, newBookOps } from "@space/dodo-core/bookOps";
 import { type BookInfo, LockedBookError, withMissingFrom } from "@space/dodo-core/bookInfo";
 import { withFileName } from "@space/dodo-core/comicName";
 import { withinCaps } from "@space/dodo-core/cover";
@@ -341,27 +341,28 @@ export const createDodoImportSession = (files: readonly string[], options: DodoI
     async commit(jobId, file, probe, stored) {
       const { fileId } = dodoBookIds(probe.fileHash);
       const { files: picked, folder } = pickOf(file);
-      const ops = stored
-        ? await writer.apply((library) => {
-            // The same file picked twice under two names: the first one added it.
-            if (hasRow(library, "book_files", fileId)) return [];
-            const newBook = newBookOps({
-              info: probe.info,
-              kind: probe.kind ?? "book",
-              file: { name: picked.length > 1 && folder ? folder : path.basename(file), format: probe.format, sizeBytes: probe.size, sha256: probe.fileHash, chapters: probe.chapters, pageList: probe.pageList, chunks: stored.chunks },
-              audio: probe.audio,
-              cover: stored.cover,
-              now: Date.now(),
-              hasSeries: (seriesId) => hasRow(library, "series", seriesId),
-            });
-            const candidates = library.prepare(VERSION_CANDIDATES_SQL).all() as VersionCandidateRow[];
-            return withVersionJoin(newBook, createVersionMatcher(candidates.map(versionBookOf)));
-          })
-        : [];
-      if (!ops.length) log(`[dodo-import] already in the library: ${path.basename(file)} (${fileId})`);
+      let isNew = false;
+      await writer.apply((library) => {
+        // It may be here since it was read: the same file picked twice under two names.
+        if (hasRow(library, "book_files", fileId)) return languageFixOps(library.prepare(FILE_LANGUAGE_SQL).get(fileId) as FileLanguageRow | undefined, probe.info.language);
+        if (!stored) return [];
+        isNew = true;
+        const newBook = newBookOps({
+          info: probe.info,
+          kind: probe.kind ?? "book",
+          file: { name: picked.length > 1 && folder ? folder : path.basename(file), format: probe.format, sizeBytes: probe.size, sha256: probe.fileHash, chapters: probe.chapters, pageList: probe.pageList, chunks: stored.chunks },
+          audio: probe.audio,
+          cover: stored.cover,
+          now: Date.now(),
+          hasSeries: (seriesId) => hasRow(library, "series", seriesId),
+        });
+        const candidates = library.prepare(VERSION_CANDIDATES_SQL).all() as VersionCandidateRow[];
+        return withVersionJoin(newBook, createVersionMatcher(candidates.map(versionBookOf)));
+      });
+      if (!isNew) log(`[dodo-import] already in the library: ${path.basename(file)} (${fileId})`);
       // A book already there may be one this import added and has not published yet: its twin, or this job's last try.
       await writer.published(jobId);
-      return ops.length ? "imported" : "skipped";
+      return isNew ? "imported" : "skipped";
     },
     async finish(signal) {
       try {

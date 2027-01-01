@@ -68,6 +68,21 @@ describe("payloadCompression (LIB-FMT-07)", () => {
     await expect(decodeCompressedFrameLater(framed.subarray(0, 20), later)).rejects.toThrow(new CompressedFrameError("corrupt_compressed_frame"));
   });
 
+  it("@bugfix @regression-proof a codec this device cannot run keeps its own error, and a damaged frame keeps its cause", async () => {
+    const framed = encodeCompressedFrame(fakeDb(400), codec);
+    const absent = {
+      ...codec,
+      ready: () => {
+        throw new Error("module_not_linked");
+      },
+    };
+    await expect(decodeCompressedFrameLater(framed, absent)).rejects.toThrow("module_not_linked");
+    const damaged: unknown = await decodeCompressedFrameLater(framed.subarray(0, 20), codec).catch((error: unknown) => error);
+    console.info(`[${SUITE}:cause] ${String(damaged)} <- ${String((damaged as Error).cause)}`);
+    expect(damaged).toBeInstanceOf(CompressedFrameError);
+    expect((damaged as Error).cause).toBeInstanceOf(Error);
+  });
+
   it("v1 payloads (SQLite header, op JSON) are not frames and pass through untouched", () => {
     const db = fakeDb(10);
     const op = bigOp();

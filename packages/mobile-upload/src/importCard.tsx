@@ -16,8 +16,8 @@ export type ImportWords = {
   reasonOf: (error: string) => string;
   /** That reason in words, never the raw error (UX-JOBS-03). */
   reason: (reason: string, count: number) => string;
-  /** The file to name under the reason: the one the error names, for an item sent from several files, or the item's own. */
-  fileOf?: (error: string, item: { file: { name: string } }) => string;
+  /** The file to name under the reason when it is not the item's own: the one the error names, for an item sent from several files. */
+  fileOf?: (error: string) => string | null;
   useMobileData: string;
   retry: string;
   remove: string;
@@ -91,9 +91,9 @@ export const ImportCard = ({ batch, words, actions, testID }: { batch: Batch; wo
   for (const item of batch.setAside) {
     const error = item.error ?? "";
     const reason = words.reasonOf(error);
-    const file = words.fileOf?.(error, item);
+    const file = words.fileOf?.(error) ?? item.file.name;
     const { count, files } = failures.get(reason) ?? { count: 0, files: [] };
-    failures.set(reason, { count: count + 1, files: file ? [...files, file] : files });
+    failures.set(reason, { count: count + 1, files: [...files, file] });
   }
   const askToStop = () =>
     Alert.alert(words.stopTitle, words.stopBody, [

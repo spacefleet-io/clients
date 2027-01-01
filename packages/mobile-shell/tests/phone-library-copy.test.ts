@@ -3,6 +3,8 @@
  * @level unit
  * @bugfix @regression-proof
  * @req OFFL-NET-01[parrot]
+ * @req DODO-READ-05[dodo]
+ * @req DODO-READ-07[dodo]
  * @why OFFL-NET-01: a phone keeps the account's library as a file, opens it at once without the server, and keeps it
  *   whole whatever happens meanwhile: a read during a replacement waits for the new library, a download whose write is
  *   cut short leaves the old copy, a save that failed is put back, and sign-out leaves nothing. The file, its marker
@@ -12,6 +14,8 @@
  *   whoever signed in next; it also left the copies a cut download and a save keep beside it.
  * @why Agent 2026-12-31 (dodo-real-library): reading or writing a 20 MB library as one text took about 140 MB of
  *   Android's 192 MB for an app, so Android closed the screens of a hidden Dodo and read aloud fell silent.
+ * @why Agent 2026-12-31 (#9176): a bookmark made just before the app was closed was lost. The save had written it into
+ *   the phone's library and not to the account; at the next start the waiting list found it there and emptied itself.
  * @covers packages/mobile-shell/src/phone-app/library-copy.ts
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -216,6 +220,45 @@ describe("the phone's library copy", () => {
     await undo();
     expect(await textOf(copy)).toBe("library 1");
     expect(device.gate.closed).toBe(closedBefore + 1);
+  });
+
+  // #9176
+  it("the app ending in the middle of a save opens the library from before it at the next start, and only then", async () => {
+    const device = phone();
+    server.version = 7;
+    const copy = device.start();
+    await copy.open("token", "key");
+    await copy.keepAside();
+    await copy.run([{ sql: "unsaved", params: [] }]);
+
+    const next = device.start();
+    expect(await next.openKept("token", "key")).toEqual({ snapshotVersion: 7 });
+    expect(await textOf(next)).toBe("library 7");
+    expect(next.session()).toEqual({ token: "token", libraryKey: "key" });
+
+    await next.keepAside();
+    await next.run([{ sql: "saved", params: [] }]);
+    // The same start opening its library again leaves its own save alone.
+    await next.openKept("token", "key");
+    expect(await textOf(next)).toBe("saved");
+    next.published(8);
+    await vi.waitFor(() => expect([...device.items]).toEqual([["dodo.library.offlineCopy", "8"]]));
+    const last = device.start();
+    expect(await last.openKept("token", "key")).toEqual({ snapshotVersion: 8 });
+    expect(await textOf(last)).toBe("saved");
+  });
+
+  it("a library put back is opened under its own version, not under the newer one a save had moved to", async () => {
+    const device = phone();
+    const copy = device.start();
+    await copy.open("token", "key");
+    const undo = await copy.keepAside();
+    server.version = 2;
+    await copy.reopen();
+    await undo();
+    expect([copy.version(), await textOf(copy)]).toEqual([1, "library 1"]);
+    const next = device.start();
+    expect(await next.openKept("token", "key")).toEqual({ snapshotVersion: 1 });
   });
 
   it("sign-out removes the file and its marker, and reads fail from then on", async () => {

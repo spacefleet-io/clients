@@ -4,9 +4,10 @@
  */
 import type { BookChapter } from "@space/dodo-library-db-definition";
 import { XMLParser } from "fast-xml-parser";
-import { authorNames, cleanName, descriptionOf, isbnOf, LockedBookError, MAX_DESCRIPTION_CHARS, plainText, positionOf, sortName, type BookInfo, type BookLock } from "./bookInfo";
+import { authorNames, cleanName, descriptionOf, isbnOf, languageCode, LockedBookError, MAX_DESCRIPTION_CHARS, plainText, positionOf, sortName, type BookInfo, type BookLock } from "./bookInfo";
 import { bodyStartOf, bytesAsText, chapterListOf, firstShown, type ListedChapter, shareAt } from "./chapters";
 import { withHtmlSigns } from "./htmlSigns";
+import { sampleOf, samplePlaces, writtenLanguage } from "./textLanguage";
 import { attribute, child, children, decodeXml, list, MAX_XML_BYTES, parseXml, textOf, XML_OPTIONS, type XmlNode } from "./xml";
 import { DamagedZipError, LockedZipEntryError, NotAZipError, openZip, type BookFileSource, type ZipReader } from "./zip";
 
@@ -156,6 +157,70 @@ const readInfo = (metadata: XmlNode | undefined): BookInfo => {
 /** What a description of a book beside its file says, in the words of an EPUB's own (`metadata.opf`, as Calibre writes it). */
 export const readOpf = (bytes: Uint8Array): BookInfo => readInfo(child(child(parseXml(bytes), "package"), "metadata"));
 
+/** Whether a page of the book holds any, and not only a picture. */
+const hasWords = (page: string): boolean => {
+  const body = page.slice(Math.max(0, page.search(/<body\b/i)));
+  return body.length > MAX_DESCRIPTION_CHARS || !!plainText(body);
+};
+
+/** The files of the book's pages, in its order. */
+const pageNames = (opf: XmlNode, opfName: string): Set<string> => {
+  const hrefs = new Map(children(child(opf, "manifest"), "item").map((item) => [attribute(item, "id"), attribute(item, "href")]));
+  const names = children(child(opf, "spine"), "itemref").map((item) => resolveHref(opfName, hrefs.get(attribute(item, "idref")) ?? ""));
+  return new Set(names.filter((name): name is string => !!name));
+};
+
+const PAGE_LANGUAGE = /<(?:html|body)\b[^<>]*?\s(?:xml:)?lang\s*=\s*["']([^"'<>]+)/i;
+
+/**
+ * The language most pages are written in, among those a book lists; null for a book that lists one, or whose pages do not say.
+ * Some files list first a language the book is not in. Only the listed ones count, and only on pages with words: Calibre calls its cover pages English.
+ */
+const languageByPages = async (zip: ZipReader, opf: XmlNode, opfName: string): Promise<string | null> => {
+  const listed = [...new Set(children(child(opf, "metadata"), "language").map(textOf).filter(Boolean))];
+  if (new Set(listed.map(languageCode)).size < 2) return null;
+  const pages = new Map<string, number>();
+  let searched = 0;
+  for (const name of pageNames(opf, opfName)) {
+    if (!zip.has(name) || zip.sizeOf(name) > MAX_XML_BYTES) continue;
+    searched += zip.sizeOf(name);
+    if (searched > MAX_SEARCHED_BYTES) break;
+    // A damaged page says nothing of the language; the book is still read.
+    const page = decodeXml((await zip.read(name, MAX_XML_BYTES).catch(() => null)) ?? new Uint8Array());
+    const said = PAGE_LANGUAGE.exec(page)?.[1]!.trim().toLowerCase();
+    const code = said && languageCode(said);
+    if (!code) continue;
+    const language = listed.find((one) => one.toLowerCase() === said) ?? listed.find((one) => languageCode(one) === code);
+    if (language && hasWords(page)) pages.set(language, (pages.get(language) ?? 0) + 1);
+  }
+  const most = Math.max(...pages.values());
+  return listed.find((language) => pages.get(language) === most) ?? null;
+};
+
+/** Words from all over the book; a damaged page gives none. */
+const samplesOf = async (zip: ZipReader, opf: XmlNode, opfName: string): Promise<string[]> => {
+  const names = [...pageNames(opf, opfName)].filter((name) => zip.has(name) && zip.sizeOf(name) > 0 && zip.sizeOf(name) <= MAX_XML_BYTES);
+  const total = names.reduce((sum, name) => sum + zip.sizeOf(name), 0);
+  const samples: string[] = [];
+  let at = -1;
+  let start = 0;
+  let end = 0;
+  let body = "";
+  for (const share of names.length > 0 ? samplePlaces : []) {
+    const place = total * share;
+    if (place >= end) {
+      while (place >= end) {
+        start = end;
+        end += zip.sizeOf(names[++at]!);
+      }
+      const page = decodeXml((await zip.read(names[at]!, MAX_XML_BYTES).catch(() => null)) ?? new Uint8Array());
+      body = page.slice(Math.max(0, page.search(/<body\b/i)));
+    }
+    samples.push(sampleOf(body.length, (place - start) / (end - start), (from, to) => body.slice(from, to)));
+  }
+  return samples;
+};
+
 /** The pictures of a page of the book, as it links to them: `<img src>`, or `<image href>` inside an SVG. */
 const PAGE_PICTURE = /<(?:img\b[^<>]*?\ssrc|(?:svg:)?image\b[^<>]*?\s(?:xlink:)?href)\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')/gi;
 
@@ -197,8 +262,7 @@ async function* coverNamesOf(zip: ZipReader, opf: XmlNode, opfName: string): Asy
   const firstPage = items.find(({ id }) => firstId && id === firstId)?.name;
   if (!firstPage || !zip.has(firstPage)) return;
   const { text, pictures } = await picturesOn(firstPage);
-  const body = text.slice(Math.max(0, text.search(/<body\b/i)));
-  if (pictures.length === 1 && body.length <= MAX_DESCRIPTION_CHARS && !plainText(body)) yield pictures[0]!;
+  if (pictures.length === 1 && !hasWords(text)) yield pictures[0]!;
 }
 
 /** `href` as the book writes it, or empty for a heading that leads nowhere. */
@@ -312,8 +376,10 @@ const readEpub = async (source: BookFileSource): Promise<Epub> => {
   const opfName = resolveHref("", attribute(rootfile, "full-path"));
   const opf = opfName ? child((await readXml(zip, opfName)) ?? undefined, "package") : undefined;
   if (!opfName || !opf) throw new DamagedEpubError("its description of the book is missing");
+  const info = readInfo(child(opf, "metadata"));
+  const declared = (await languageByPages(zip, opf, opfName)) ?? info.language;
   return {
-    info: readInfo(child(opf, "metadata")),
+    info: { ...info, language: await writtenLanguage(declared, await samplesOf(zip, opf, opfName)) },
     readCover: async (maxBytes) => {
       for await (const name of coverNamesOf(zip, opf, opfName)) {
         const picture = await zip.read(name, maxBytes);

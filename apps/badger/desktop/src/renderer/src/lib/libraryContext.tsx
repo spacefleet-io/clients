@@ -40,7 +40,7 @@ import { coalesceRefresh } from "@/lib/coalesceRefresh";
 import { createDesktopArtworkHealer, getDesktopArtworkHealer, setDesktopArtworkHealer } from "@/lib/artworkHeal";
 import { refetchCollapsedCasts } from "@space/library-db-runtime/castRefetch";
 import { startCrewBackfill } from "@/lib/crewBackfill";
-import { startTitleSetsFill } from "@/lib/titleSetsPass";
+import { createTitleSetsRunner, type TitleSetsRunner } from "@/lib/titleSetsPass";
 import { accountTitleOptionOf, displayedTitleArt, profileSettingsOf } from "@/lib/titleSetsDisplay";
 import { withShownTitles, type StorageByTitle } from "@space/shared/storageByTitle";
 import { above1080pWithShownTitles, type Above1080pTitle } from "@space/shared/above1080p";
@@ -2408,6 +2408,8 @@ export const LibraryProvider = ({
         requestSnapshotRefresh: () => requestSnapshotRefresh(db),
       });
       copyMediaArtwork(mediaId);
+      // LIB-LANG-03: fetch the per-language title/poster sets (e.g. Original version) right after import.
+      titleSetsRunnerRef.current?.request("import");
       return mediaId;
     },
     [db, requestSnapshotRefresh, copyMediaArtwork]
@@ -2913,6 +2915,8 @@ export const LibraryProvider = ({
       await requestSnapshotRefresh(db);
       // Restore copies poster, backdrop, cast and season posters itself; stills and anything it could not copy follow.
       copyMediaArtwork(mediaId);
+      // LIB-LANG-03: refill the restored title's per-language sets right away.
+      titleSetsRunnerRef.current?.request("restore");
     },
     [db, token, requestSnapshotRefresh, copyMediaArtwork]
   );
@@ -3002,24 +3006,26 @@ export const LibraryProvider = ({
   }, [db, token, systemIssue, datasetStatus.metadata, requestSnapshotRefresh]);
 
   // ACCT-PROF-03 / LIB-LANG-03: the library keeps the per-language title, poster and backdrop sets as synced settings.
-  // The fill runs after the library opens and again when the account option or the account language changes (never on
-  // every sync), in the background; the titles shown meanwhile stay until the new sets arrive. It first brings the
-  // library up to the server's head: an offline open or an open whose sync failed holds a stale copy, and the fill's
-  // last-writer-wins rows would write over newer choices other devices made.
-  const titleSetsRunRef = useRef<{ db: LibraryDb; key: string } | null>(null);
+  // The runner fills after the library opens (once caught up with the server), when the account option or language
+  // changes, right after a title is imported or restored, and when tickets land after a stopped pass — never on every
+  // sync. The titles shown meanwhile stay until the new sets arrive.
+  const accountLanguageRef = useRef(accountLanguage);
+  accountLanguageRef.current = accountLanguage;
+  const accountOptionRef = useRef(accountOption);
+  accountOptionRef.current = accountOption;
+  const titleSetsRunnerRef = useRef<TitleSetsRunner | null>(null);
+  const lastTitleChoiceRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!db || !token || systemIssue || !datasetStatus.metadata) return;
-    const key = `${accountLanguage}|${accountOption}`;
-    if (titleSetsRunRef.current?.db === db && titleSetsRunRef.current.key === key) return;
-    titleSetsRunRef.current = { db, key };
-    let finished = false;
-    const run = startTitleSetsFill({
+    const runner = createTitleSetsRunner({
       db,
       details: (type, catalogId, language) => getMetadataDetails(token, type, catalogId, language),
-      accountLanguage,
-      titleLanguage: accountOption,
-      legacyLibraryLanguage: settingsMapRef.current["library_metadata_language"]?.value ?? null,
+      accountLanguage: () => accountLanguageRef.current,
+      titleLanguage: () => accountOptionRef.current,
+      legacyLibraryLanguage: () => settingsMapRef.current["library_metadata_language"]?.value ?? null,
       ticketsLeft: () => getDesktopMetadata().reserve.count(),
+      onTickets: (listener) => getDesktopMetadata().reserve.onTickets(() => listener()),
       ticketFloor: ARTWORK_COPY_TICKET_FLOOR,
       uploadArtwork: (kind, path) =>
         toUploadOutcome(
@@ -3044,28 +3050,31 @@ export const LibraryProvider = ({
         }
       },
     });
-    libraryContextLog.info({ key }, "library.titleSets.scheduled");
-    void run.done.then((result) => {
-      finished = result !== null;
-    });
+    titleSetsRunnerRef.current = runner;
+    lastTitleChoiceRef.current = `${accountLanguageRef.current}|${accountOptionRef.current}`;
+    libraryContextLog.info({ key: lastTitleChoiceRef.current }, "library.titleSets.scheduled");
+    runner.request("open");
     return () => {
-      run.stop();
-      // A run cut short (a newer option, sign-out) starts again on the next run; stored sets are not asked again.
-      if (!finished && titleSetsRunRef.current?.db === db && titleSetsRunRef.current.key === key) {
-        titleSetsRunRef.current = null;
-      }
+      runner.stop();
+      if (titleSetsRunnerRef.current === runner) titleSetsRunnerRef.current = null;
     };
   }, [
     db,
     token,
     systemIssue,
     datasetStatus.metadata,
-    accountLanguage,
-    accountOption,
     requestSnapshotRefresh,
     refreshSnapshot,
     syncClientConfigFromDb,
   ]);
+
+  useEffect(() => {
+    const choiceKey = `${accountLanguage}|${accountOption}`;
+    const previous = lastTitleChoiceRef.current;
+    lastTitleChoiceRef.current = choiceKey;
+    if (previous === null || previous === choiceKey) return;
+    titleSetsRunnerRef.current?.request("choice");
+  }, [accountLanguage, accountOption]);
 
   const removeEpisodesNotInCatalog = useCallback(
     async (mediaId: string, episodeIds: string[]) => {

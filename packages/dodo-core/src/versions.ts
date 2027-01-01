@@ -5,6 +5,7 @@
 import { SHOWN_KIND_SQL, type DodoLibraryOp } from "@space/dodo-library-db-definition";
 import { foldSearchText } from "@space/shared/fuzzySearch";
 import { languageCode } from "./bookInfo";
+import { hasText } from "./reading";
 import type { ShelfBook } from "./shelf";
 
 export type VersionBook = {
@@ -17,10 +18,11 @@ export type VersionBook = {
   isRecording: boolean;
 };
 
-/** The books that have one version only, one row each, for `versionBookOf`. */
+/** The books that have one version only, one row each, for `versionBookOf`. Pictures the user moved to Books are no text of an audiobook. */
 export const VERSION_CANDIDATES_SQL = `SELECT b.id, b.title, b.authors, b.language, b.series_id, b.series_position,
   EXISTS (SELECT 1 FROM book_files f JOIN audiobooks a ON a.book_file_id = f.id WHERE f.book_id = b.id) AS is_recording
-  FROM books b WHERE ${SHOWN_KIND_SQL} = 'book' AND b.joined_to IS NULL AND NOT EXISTS (SELECT 1 FROM books j WHERE j.joined_to = b.id)`;
+  FROM books b WHERE ${SHOWN_KIND_SQL} = 'book' AND b.joined_to IS NULL AND NOT EXISTS (SELECT 1 FROM books j WHERE j.joined_to = b.id)
+    AND NOT EXISTS (SELECT 1 FROM book_files f WHERE f.book_id = b.id AND f.format IN ('cbz', 'cbr'))`;
 export type VersionCandidateRow = {
   id: string;
   title: string;
@@ -138,11 +140,13 @@ export const createVersionMatcher = (books: readonly VersionBook[]): VersionMatc
 /** What the user says of two versions: they are one book, they are one no longer, or they never were. */
 export type VersionOp = Extract<DodoLibraryOp, { type: "book.join" | "book.separate" | "book.keep_apart" }>;
 export type VersionPair = { ebook: ShelfBook; recording: ShelfBook };
+/** What the user changes of a book in place: its versions, or its type. */
+export type BookChange = VersionOp | Extract<DodoLibraryOp, { type: "book.move" }>;
 
-/** Which version a book standing alone is; null when it is joined already, has nothing to read or hear, or is a comic. */
+/** Which version a book standing alone is; null when it is joined already, has no text and no recording, or is a comic. */
 const versionAlone = (book: ShelfBook): keyof VersionPair | null => {
   if (book.kind !== "book") return null;
-  if (book.format !== null) return book.recordingId === null ? "ebook" : null;
+  if (book.format !== null) return book.recordingId === null && hasText(book.format) ? "ebook" : null;
   return book.recordingId === book.id ? "recording" : null;
 };
 const comparedShelfBook = (book: ShelfBook): Compared =>

@@ -57,5 +57,3 @@ let runtimeJobsV2Handler: RuntimeJobsV2Handler | null = null;
 export const setRuntimeJobsV2Handler = (handler: RuntimeJobsV2Handler | null) => {
   runtimeJobsV2Handler = handler;
 };
-export const getRuntimeJobsV2Handler = (): RuntimeJobsV2Handler | null =>
-  runtimeJobsV2Handler;

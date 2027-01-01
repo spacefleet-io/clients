@@ -10,7 +10,7 @@ import {
   type KeyStepWords,
   type MobileUiLanguage,
 } from "../i18n";
-import { pickStartLanguage, readDeviceLocale } from "../i18n/deviceLanguage";
+import { isTablet, pickStartLanguage, readDeviceLocale } from "../i18n/deviceLanguage";
 
 export type PhoneAppTranslations = Record<MobileUiLanguage, Record<string, unknown> & { keyStepWords: KeyStepWords }>;
 
@@ -22,7 +22,7 @@ export const createPhoneI18n = ({ languageKey, translations }: { languageKey: st
   /** Starts i18next in the remembered language, else the phone's when the app has it, else English. */
   startI18n: async (): Promise<void> => {
     const saved = await durableStorage.getItem(languageKey).catch(() => null);
-    await initI18n(pickStartLanguage(isMobileUiLanguage(saved) ? saved : null, readDeviceLocale()));
+    await initI18n(pickStartLanguage(isMobileUiLanguage(saved) ? saved : null, readDeviceLocale()), isTablet());
     addAppTranslations(translations);
     const { en, fr, nl, de, es } = translations;
     setKeyStepWords({ en: en.keyStepWords, fr: fr.keyStepWords, nl: nl.keyStepWords, de: de.keyStepWords, es: es.keyStepWords });

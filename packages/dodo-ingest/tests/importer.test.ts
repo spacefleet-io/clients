@@ -6,6 +6,7 @@
  * @req DODO-FMT-01[dodo]
  * @req DODO-FMT-05[dodo]
  * @req DODO-FMT-12[dodo]
+ * @req DODO-FMT-14[dodo]
  * @req DODO-FMT-06[dodo]
  * @req DODO-FMT-10[dodo]
  * @req DODO-READ-12[dodo]
@@ -27,6 +28,7 @@ import { dodoBookIds } from "@space/dodo-core/bookOps";
 import { pdfBookInfo } from "@space/dodo-core/pdf";
 import { openCover } from "@space/library-import/covers";
 import { kindle, kindleFile, kindleRecords } from "@space/dodo-core/testing/mobi";
+import { passageIn } from "@space/dodo-core/testing/texts";
 import { decryptMediaObject } from "@space/media-crypto";
 import { importFailureReason } from "@space/shared/importFailure";
 import { storedFileNames } from "@space/shared/storedNames";
@@ -95,6 +97,28 @@ describe("importing books on a computer @req DODO-ADD-02[dodo]", () => {
     expect(await run(server, files)).toMatchObject({ imported: [], failed: [] });
     expect(server.library().books).toHaveLength(1);
     expect([server.objects.size, server.state.publishes]).toEqual([objects, 1]);
+  });
+
+  test("a book added with a wrong language gets the right one when its file is added again, and nothing else of it changes", async () => {
+    const server = createFakeServer();
+    const words = Array.from({ length: 60 }, (_, number) => `<p>${passageIn("en", number)}</p>`).join("");
+    const file = await put("declared-french.mobi", kindle({ text: `<html><body>${words}</body></html>`, title: "A tale", about: [[503, "A tale"], [524, "fr"]] }));
+    await run(server, [file]);
+    expect(server.library().books[0]!.language).toBe("en");
+
+    // As an app that believed the file had added it, and as the user renamed it since.
+    const db = openDodoLibrary(server.state.dbBytes);
+    db.exec("UPDATE books SET language = 'fr', title = 'My tale'");
+    server.state.dbBytes = serializeDodoLibrary(db);
+    db.close();
+    const { files, chunks, books } = server.library();
+    const objects = server.objects.size;
+    expect(await run(server, [file])).toMatchObject({ imported: [], skipped: [file], failed: [] });
+    expect(server.library()).toMatchObject({ files, chunks, books: [{ ...books[0], language: "en" }] });
+    expect([server.objects.size, server.state.publishes]).toEqual([objects, 2]);
+
+    expect(await run(server, [file])).toMatchObject({ imported: [], skipped: [file], failed: [] });
+    expect(server.state.publishes).toBe(2);
   });
 
   test("a lost connection pauses the import, says so, and the book goes in by itself @req INGS-RESUME-01[dodo]", async () => {

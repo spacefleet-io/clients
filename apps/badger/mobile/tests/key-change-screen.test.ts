@@ -78,7 +78,7 @@ vi.mock("@space/mobile-shell/components", () => ({
 vi.mock("../src/components/SectionHeader", () => ({ SectionHeader: "SectionHeader" }));
 vi.mock("../src/components/SettingsRows", () => ({ SwitchRow: "SwitchRow" }));
 vi.mock("@space/mobile-shell/libraryKeyWords", () => ({ LibraryKeyWordsGrid: "LibraryKeyWordsGrid" }));
-vi.mock("@space/mobile-shell/i18n", () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }) }));
+vi.mock("@space/mobile-shell/i18n", () => ({ deviceWords: (text: string) => text, useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }) }));
 vi.mock("../src/theme/theme", () => ({ theme: new Proxy({}, { get: () => new Proxy({}, { get: () => ({}) }) }) }));
 vi.mock("../src/store/auth", () => ({
   useAuth: () => ({

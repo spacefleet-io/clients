@@ -24,7 +24,7 @@ import { keyChangeFailureOf, keyChangeFailureText } from "@space/shared/keyChang
 import { keyChangeCountText, keyChangeEtaText, keyChangeText } from "@space/shared/keyChangeText";
 import { generateLibraryKeyWords, type NewLibraryKey } from "@space/shared/libraryKeyWords";
 import { LibraryKeyWordsGrid } from "@space/mobile-shell/libraryKeyWords";
-import { useTranslation } from "@space/mobile-shell/i18n";
+import { deviceWords, useTranslation } from "@space/mobile-shell/i18n";
 import { useTvOnlyStyles } from "@space/mobile-shell/tv/tvScale";
 import { theme } from "../theme/theme";
 
@@ -287,7 +287,7 @@ export const ResetKeyScreen = () => {
         {!onForm && networkPaused && !useMobileData ? (
           <View style={styles.banner} testID="key-change-mobile-data-paused">
             <Text style={styles.title}>{kt("reseal.mobileDataTitle")}</Text>
-            <Text style={styles.muted}>{kt("reseal.mobileDataBody")}</Text>
+            <Text style={styles.muted}>{deviceWords(kt("reseal.mobileDataBody"), language)}</Text>
           </View>
         ) : null}
         {!onForm && state.phase !== "waiting" ? (

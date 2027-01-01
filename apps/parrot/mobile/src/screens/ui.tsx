@@ -1,7 +1,7 @@
 // Small text and layout helpers the screens share. Buttons, icon buttons and skeletons come from
 // @space/mobile-shell/components (REL-FAM-03).
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { colors, spacing } from "../theme";
 
 export const Title = ({ children }: { children: React.ReactNode }) => <Text style={styles.title}>{children}</Text>;
@@ -17,29 +17,6 @@ export const ErrorText = ({ children }: { children: React.ReactNode }) => (
 );
 
 export const Centered = ({ children }: { children: React.ReactNode }) => <View style={styles.centered}>{children}</View>;
-
-/** A row of round chips, one of them chosen (the library's Albums / Artists / Songs). */
-export const Chips = <T extends string>({ options, value, onChange }: { options: ReadonlyArray<{ id: T; label: string }>; value: T; onChange: (id: T) => void }) => (
-  <View style={styles.chips} accessibilityRole="tablist">
-    {options.map((option) => {
-      const active = option.id === value;
-      return (
-        <Pressable
-          key={option.id}
-          testID={`chip-${option.id}`}
-          accessibilityRole="tab"
-          accessibilityLabel={option.label}
-          accessibilityState={{ selected: active }}
-          hitSlop={6}
-          onPress={() => onChange(option.id)}
-          style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && { opacity: 0.7 }]}
-        >
-          <Text style={[styles.chipText, active && styles.chipTextActive]}>{option.label}</Text>
-        </Pressable>
-      );
-    })}
-  </View>
-);
 
 /** A page's big title over the sky, with its icon buttons on the right: the playlist page. Tab pages have none (PAR-NAV-04). */
 export const PageTitle = ({ title, actions }: { title: string; actions?: React.ReactNode }) => (
@@ -62,16 +39,4 @@ const styles = StyleSheet.create({
   body: { color: colors.text, fontSize: 15, lineHeight: 21 },
   error: { color: colors.danger, fontSize: 14 },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.md, padding: spacing.xl },
-  chips: { flexDirection: "row", gap: spacing.sm },
-  chip: {
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 7,
-  },
-  chipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
-  chipText: { color: colors.text, fontSize: 14, fontWeight: "600" },
-  chipTextActive: { color: colors.accentText },
 });

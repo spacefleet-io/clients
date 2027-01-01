@@ -35,6 +35,7 @@ const SUITE = "[PARROT-MOBILE-SESSION-OFFLINE-LAUNCH-001]";
 type Net = "none" | "unreachable" | "slow" | "up";
 type Reach = "online" | "offline" | "checking";
 
+const platform = vi.hoisted(() => ({ OS: "android", isTV: false }));
 const w = vi.hoisted(() => {
   const world = {
     net: "up" as Net,
@@ -52,9 +53,15 @@ const w = vi.hoisted(() => {
     metaCalls: 0,
     dbDownloads: 0,
     lookups: 0,
+    /** The automatic picture passes started, by name. */
+    picturePasses: [] as string[],
     stopPlayback: 0,
     /** Warnings logged: each one is an error report on a device that sends them (REL-LOG-06). */
     warnings: [] as string[],
+    /** The live stream telling of a newer library, null when not followed. */
+    announce: null as ((snapshotVersion: number) => void) | null,
+    /** The server's answer to a library download cannot be read. */
+    badDownload: false,
     probe: undefined as NodeJS.Timeout | undefined,
     appState: [] as Array<(status: string) => void>,
     /** The library module's change listeners: called with the version now open (a save, its replay or publish). */
@@ -115,7 +122,7 @@ vi.mock("react-native", () => ({
       return { remove: () => void (w.appState = w.appState.filter((other) => other !== listener)) };
     },
   },
-  Platform: { OS: "android", isTV: false },
+  Platform: platform,
 }));
 vi.mock("@space/mobile-shell/i18n", () => ({
   getCurrentLanguage: () => "en",
@@ -192,17 +199,24 @@ vi.mock("../src/lib/stores", () => ({
 }));
 vi.mock("../src/lib/library", () => {
   // The server's library, downloaded: the same bound as the launch reads.
-  const download = () =>
-    w.request(() => {
-      w.dbDownloads += 1;
-      w.open = w.serverVersion;
-      w.copy = w.serverVersion;
-      return w.serverVersion;
-    }, 8_000);
+  const download = async () => {
+    await w.request(() => undefined, 8_000);
+    if (w.badDownload) throw new Error("the answer cannot be read");
+    w.dbDownloads += 1;
+    w.open = w.serverVersion;
+    w.copy = w.serverVersion;
+    return w.serverVersion;
+  };
   return {
     autoFetchLyrics: async () => ({}),
-    autoFetchArtistPictures: async () => ({}),
-    autoFetchAlbumCovers: async () => ({}),
+    autoFetchArtistPictures: async () => {
+      w.picturePasses.push("artist pictures");
+      return {};
+    },
+    autoFetchAlbumCovers: async () => {
+      w.picturePasses.push("album covers");
+      return {};
+    },
     autoRefreshCopyChanges: async () => ({}),
     onLibraryChanged: (listener: (openedVersion: number) => void) => {
       w.changeListeners.add(listener);
@@ -228,7 +242,12 @@ vi.mock("../src/lib/library", () => {
     lyricsPending: { hasWanted: () => false, want: () => undefined, clear: () => undefined },
   };
 });
-vi.mock("@space/mobile-shell/phone-app/library-follow", () => ({ followLibraryInFront: () => () => undefined }));
+vi.mock("@space/mobile-shell/phone-app/library-follow", () => ({
+  followLibraryInFront: ({ onSnapshot }: { onSnapshot: (snapshotVersion: number) => void }) => {
+    w.announce = onSnapshot;
+    return () => void (w.announce = null);
+  },
+}));
 vi.mock("../src/lib/lookup", () => ({
   lookupClient: async () => ({}),
   stopLookup: () => undefined,
@@ -337,10 +356,13 @@ beforeEach(() => {
     metaCalls: 0,
     dbDownloads: 0,
     lookups: 0,
+    picturePasses: [],
     stopPlayback: 0,
+    badDownload: false,
     appState: [],
     probe: undefined,
   });
+  Object.assign(platform, { OS: "android", isTV: false });
   w.reachListeners.clear();
   w.reachableListeners.clear();
   w.changeListeners.clear();
@@ -354,6 +376,23 @@ afterEach(async () => {
   await act(async () => renderer?.unmount());
   renderer = null;
   vi.useRealTimers();
+});
+
+// The Apple TV app links no image resizer, so a pass there spent lookups and tickets on pictures it could never save.
+describe("@req PAR-META-15[parrot] @req PAR-META-20[parrot] the automatic picture passes", () => {
+  it.each([
+    { os: "android", isTV: false, passes: ["artist pictures", "album covers"] },
+    { os: "android", isTV: true, passes: ["artist pictures", "album covers"] },
+    { os: "ios", isTV: false, passes: ["artist pictures", "album covers"] },
+    { os: "ios", isTV: true, passes: [] },
+  ])("on $os (TV: $isTV) run: $passes", async ({ os, isTV, passes }) => {
+    Object.assign(platform, { OS: os, isTV });
+    await mount();
+    await advance(5_000);
+    dump(`picture passes ${w.picturePasses.join(", ")}`);
+    expect(session?.library.status).toBe("ready");
+    expect(w.picturePasses).toEqual(passes);
+  });
 });
 
 describe("@req OFFL-NET-01[parrot] @req PAR-OFFL-04[parrot] Parrot shows its library on any connection", () => {
@@ -411,6 +450,27 @@ describe("@req OFFL-NET-01[parrot] @req PAR-OFFL-04[parrot] Parrot shows its lib
     await advance(5_000);
     dump("connection back");
     expect(session?.library).toMatchObject({ status: "ready", version: 5 });
+  });
+
+  it("@req REL-LOG-06[parrot] another device's save not fetched for want of a network is no reported warning, any other failure is", async () => {
+    w.copy = 5;
+    w.reach = "online";
+    await mount();
+    await advance(SHOWN_WITHIN_MS);
+    w.warnings = [];
+    w.serverVersion = 6;
+    w.net = "none";
+    await act(async () => w.announce!(6));
+    await advance(1_000);
+    dump("save announced, no network");
+    expect(w.warnings).toEqual([]);
+    expect(session?.library).toMatchObject({ status: "ready", version: 5 });
+    w.net = "up";
+    w.badDownload = true;
+    await act(async () => w.announce!(6));
+    await advance(1_000);
+    dump("save announced, unreadable answer");
+    expect(w.warnings).toEqual(["library.catch_up_failed"]);
   });
 
   it("goes offline and back any number of times without a restart, opening the newest library each time", async () => {

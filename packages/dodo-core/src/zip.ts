@@ -2,10 +2,10 @@
  * Reads single files out of a ZIP through ranged reads: a book of hundreds of megabytes is never held in memory to
  * read its title. The archive is untrusted: every offset and size it declares is checked before it is used.
  */
-import { inflateSync } from "fflate";
+import { Inflate, inflateSync } from "fflate";
 
-/** A file read by range; `read` answers fewer bytes only at the end of the file. */
-export type BookFileSource = { size: number; read: (offset: number, length: number) => Promise<Uint8Array> };
+/** A file read by range; `read` answers fewer bytes only at the end of the file. `later`: nobody waits for that part yet. */
+export type BookFileSource = { size: number; read: (offset: number, length: number, later?: boolean) => Promise<Uint8Array> };
 
 /** The file is no ZIP at all. */
 export class NotAZipError extends Error {
@@ -41,15 +41,24 @@ export type ZipReader = {
   sizeOf: (name: string) => number;
   /** The entry opens with a password only. */
   isLocked: (name: string) => boolean;
-  /** The entry's bytes, or null when there is none; an entry over `maxBytes` is refused before it is unpacked. */
-  read: (name: string, maxBytes: number) => Promise<Uint8Array | null>;
+  /**
+   * The entry's bytes, or null when there is none; an entry over `maxBytes` is refused before it is unpacked. `readFile`
+   * takes the place of the archive's own `read`, for a reader in less of a hurry.
+   */
+  read: (name: string, maxBytes: number, readFile?: BookFileSource["read"]) => Promise<Uint8Array | null>;
+  /** About the first `length` bytes of the entry, read without the rest; null when they cannot be had. */
+  readStart: (name: string, length: number, readFile?: BookFileSource["read"]) => Promise<Uint8Array | null>;
 };
 
+/** Unpacked in small steps: a crafted entry can unpack to a thousand times its size. */
+const START_STEP_BYTES = 4096;
 const LOCAL_HEADER = 0x04034b50;
 const DIRECTORY_ENTRY = 0x02014b50;
 const DIRECTORY_END = 0x06054b50;
 const DIRECTORY_END_SIZE = 22;
 const MAX_COMMENT_SIZE = 0xffff;
+/** The end of a ZIP, read first to find its list of files. */
+export const ZIP_END_BYTES = DIRECTORY_END_SIZE + MAX_COMMENT_SIZE;
 /** Far above any real book's list of files (about 80 bytes each). */
 const MAX_DIRECTORY_BYTES = 16 * 1024 * 1024;
 
@@ -63,7 +72,7 @@ const readExactly = async (source: BookFileSource, offset: number, length: numbe
 };
 
 const findDirectory = async (source: BookFileSource) => {
-  const tailSize = Math.min(source.size, DIRECTORY_END_SIZE + MAX_COMMENT_SIZE);
+  const tailSize = Math.min(source.size, ZIP_END_BYTES);
   const tail = await readExactly(source, source.size - tailSize, tailSize);
   const view = viewOf(tail);
   for (let at = tail.length - DIRECTORY_END_SIZE; at >= 0; at -= 1) {
@@ -82,6 +91,27 @@ const nameOf = (bytes: Uint8Array): string => {
   } catch {
     return latin1.decode(bytes);
   }
+};
+
+const unpackStart = (packed: Uint8Array, length: number): Uint8Array | null => {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const inflate = new Inflate((part) => {
+    parts.push(part);
+    size += part.length;
+  });
+  try {
+    for (let at = 0; at < packed.length && size < length; at += START_STEP_BYTES) inflate.push(packed.subarray(at, at + START_STEP_BYTES));
+  } catch {
+    return null;
+  }
+  const start = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    start.set(part, at);
+    at += part.length;
+  }
+  return start;
 };
 
 export const openZip = async (source: BookFileSource): Promise<ZipReader> => {
@@ -109,14 +139,15 @@ export const openZip = async (source: BookFileSource): Promise<ZipReader> => {
     has: (name) => entries.has(name),
     sizeOf: (name) => entries.get(name)?.size ?? 0,
     isLocked: (name) => entries.get(name)?.encrypted ?? false,
-    async read(name, maxBytes) {
+    async read(name, maxBytes, readFile = source.read) {
       const entry = entries.get(name);
       if (!entry) return null;
       if (entry.encrypted) throw new LockedZipEntryError(name);
       if (entry.size > maxBytes || entry.packedSize > maxBytes) throw new DamagedZipError(`${name} is too big`);
-      const header = viewOf(await readExactly(source, entry.headerOffset, 30));
+      const file = { size: source.size, read: readFile };
+      const header = viewOf(await readExactly(file, entry.headerOffset, 30));
       if (header.getUint32(0, true) !== LOCAL_HEADER) throw new DamagedZipError(`${name} is not where the list says`);
-      const packed = await readExactly(source, entry.headerOffset + 30 + header.getUint16(26, true) + header.getUint16(28, true), entry.packedSize);
+      const packed = await readExactly(file, entry.headerOffset + 30 + header.getUint16(26, true) + header.getUint16(28, true), entry.packedSize);
       if (entry.method === 0) {
         if (packed.length !== entry.size) throw new DamagedZipError(`${name} does not have the size it declares`);
         return packed;
@@ -132,6 +163,18 @@ export const openZip = async (source: BookFileSource): Promise<ZipReader> => {
       }
       if (unpacked.length !== entry.size) throw new DamagedZipError(`${name} does not have the size it declares`);
       return unpacked;
+    },
+    async readStart(name, length, readFile = source.read) {
+      const entry = entries.get(name);
+      if (!entry || entry.encrypted || entry.headerOffset >= source.size) return null;
+      // Its name and details come before its bytes: one read for both.
+      const head = await readFile(entry.headerOffset, Math.min(30 + length, source.size - entry.headerOffset));
+      const view = viewOf(head);
+      if (head.length < 30 || view.getUint32(0, true) !== LOCAL_HEADER) return null;
+      const start = 30 + view.getUint16(26, true) + view.getUint16(28, true);
+      const packed = head.subarray(start, start + entry.packedSize);
+      if (entry.method === 0) return packed;
+      return entry.method === 8 ? unpackStart(packed, length) : null;
     },
   };
 };

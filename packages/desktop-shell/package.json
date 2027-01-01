@@ -99,7 +99,7 @@
     "@space/shared": "workspace:*",
     "@space/ui": "workspace:*",
     "@stripe/stripe-js": "^10.5.1",
-    "lucide-react": "^1.97.0",
+    "lucide-react": "^1.98.0",
     "qrcode": "^1.5.4"
   },
   "peerDependencies": {

@@ -5,6 +5,8 @@
  * @req DODO-READ-06[dodo]
  * @req DODO-READ-07[dodo]
  * @req DODO-LIB-07[dodo]
+ * @req DODO-LIB-02[dodo]
+ * @req DODO-LIB-13[dodo]
  * @why A reader never loses their place: a save that is late, sent twice, or never answered does not move them back,
  *   and one that could not be sent goes out later. Going back on purpose works. A profile's look follows it too, and so
  *   do its bookmarks and highlights: none is lost, none comes back once removed. How it reads a series of comics follows it as well.
@@ -71,6 +73,7 @@ const startDevice = async (server: Server, name: string, kept: { text: string | 
     turnTo: (n: number) => places.move({ cfi: `page-${n}`, fraction: n / 100 }),
     lookOf: (profileId = "ann") => places.look({ profileId, stored: server.looks.get(profileId) ?? null }),
     viewOf: (profileId = "ann", shelf: { ownerId: string; kind: ComicViewRow["kind"] } = SERIES) => places.view({ profileId, ...shelf, stored: [...server.views.values()] }),
+    latestOf: (profileId = "ann") => places.latest({ profileId, books: server.books, positions: [...server.positions.values()] }),
     marksOf: (profileId = "ann", bookId = "b1") => places.marks({ profileId, bookId, stored: [...server.marks.values()] }),
   };
 };
@@ -78,6 +81,48 @@ const startDevice = async (server: Server, name: string, kept: { text: string | 
 const SERIES = { ownerId: "series", kind: "comic" as const };
 const page = (n: number) => ({ cfi: `page-${n}`, fraction: n / 100 });
 const opened = (n: number) => ({ ...page(n), fileId: "file-b1" });
+
+describe("how far a profile is in each book", () => {
+  const readOn = async (device: Awaited<ReturnType<typeof startDevice>>, bookId: string, n: number, profileId = "ann") => {
+    device.open(bookId, profileId);
+    device.turnTo(n);
+    await device.close();
+  };
+
+  test("counts what this device has not sent yet, and only the profile's own reading", async () => {
+    const server = startServer();
+    const desk = await startDevice(server, "desk");
+    await readOn(desk, "b1", 30);
+    await readOn(desk, "b2", 100, "ben");
+    expect(desk.latestOf()).toEqual([{ bookId: "b1", fraction: 0.3, savedAt: 0 }]);
+    server.online = false;
+    await readOn(desk, "b1", 100);
+    await readOn(desk, "b2", 50);
+    expect(desk.latestOf()).toEqual([{ bookId: "b1", fraction: 1, savedAt: 0 }, { bookId: "b2", fraction: 0.5, savedAt: 0 }]);
+    desk.signedIn.userId = "u2";
+    expect(desk.latestOf().map(({ fraction }) => fraction)).toEqual([0.3]);
+  });
+
+  test("keeps the place of another device that this one may not move back", async () => {
+    const server = startServer();
+    const desk = await startDevice(server, "desk");
+    desk.open("b1");
+    desk.turnTo(10);
+    await readOn(await startDevice(server, "phone"), "b1", 60);
+    expect(desk.latestOf()).toEqual([{ bookId: "b1", fraction: 0.6, savedAt: 0 }]);
+  });
+
+  test("gives an unsent place of a joined audiobook to its ebook, and none to a book that left the library", async () => {
+    const server = startServer();
+    const desk = await startDevice(server, "desk");
+    server.online = false;
+    await readOn(desk, "b2", 100);
+    server.books.set("b2", "b1");
+    expect(desk.latestOf()).toEqual([{ bookId: "b1", fraction: 1, savedAt: 0 }]);
+    server.books.delete("b2");
+    expect(desk.latestOf()).toEqual([]);
+  });
+});
 
 describe("the places of one account on several devices", () => {
   test("an unsent place of an audiobook joined to its ebook elsewhere becomes the ebook's, and only moves it forward", async () => {

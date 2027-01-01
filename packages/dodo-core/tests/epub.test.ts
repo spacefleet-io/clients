@@ -5,12 +5,13 @@
  * @req DODO-FMT-04[dodo]
  * @req DODO-FMT-05[dodo]
  * @req DODO-FMT-12[dodo]
+ * @req DODO-FMT-14[dodo]
  * @req DODO-SYNC-03[dodo]
  * @req DODO-SYNC-07[dodo]
  * @why Dodo reads a book's title, authors, series and cover from the file itself, refuses a file locked by its shop
  *   naming who locked it (DODO-FMT-03), and an EPUB is untrusted: a damaged or lying file is refused, not trusted.
  *   Chapters that start elsewhere than the reader shows them send a listener to the wrong page.
- * @covers packages/dodo-core/src/epub.ts, packages/dodo-core/src/chapters.ts, packages/dodo-core/src/bookInfo.ts, packages/dodo-core/src/zip.ts, packages/dodo-core/src/bookOps.ts
+ * @covers packages/dodo-core/src/epub.ts, packages/dodo-core/src/textLanguage.ts, packages/dodo-core/src/chapters.ts, packages/dodo-core/src/bookInfo.ts, packages/dodo-core/src/zip.ts, packages/dodo-core/src/bookOps.ts
  */
 import { describe, expect, test } from "bun:test";
 import { importFailureReason } from "@space/shared/importFailure";
@@ -18,6 +19,7 @@ import { strToU8, zipSync, type Zippable } from "fflate";
 import { newBookOps } from "../src/bookOps";
 import { openEpub } from "../src/epub";
 import type { BookFileSource } from "../src/zip";
+import { passageIn } from "../testing/texts";
 
 const COVER = new Uint8Array([0xff, 0xd8, 1, 2, 3]);
 const CONTAINER = `<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`;
@@ -155,6 +157,59 @@ describe("details written the wrong way", () => {
     expect((await infoOf("<dc:title>Modern C&lt;sup&gt;++&lt;/sup&gt; for a &lt;T&gt;</dc:title>")).title).toBe("Modern C++ for a <T>");
     expect((await infoOf("<dc:title>500216177</dc:title>")).title).toBeNull();
     expect((await infoOf("<dc:title>1984</dc:title>")).title).toBe("1984");
+  });
+});
+
+describe("the language of a book @req DODO-FMT-12[dodo] @req DODO-FMT-14[dodo]", () => {
+  const WORDS = "<p>Some words.</p>";
+  /** A book that lists `languages`, and whose pages are `[what its <html> tag says, its body]`. */
+  const languageOf = async (languages: string[], ...pages: Array<[string, string]>) => {
+    const files = Object.fromEntries(pages.map(([said, body], at) => [`OEBPS/p${at}.xhtml`, strToU8(`<?xml version="1.0"?><html ${said}><head><title>Page</title></head><body>${body}</body></html>`)]));
+    const manifest = pages.map((_, at) => `<item id="p${at}" href="p${at}.xhtml" media-type="application/xhtml+xml"/>`).join("");
+    const spine = `<spine>${pages.map((_, at) => `<itemref idref="p${at}"/>`).join("")}</spine>`;
+    return (await openEpub(source(epub(languages.map((code) => `<dc:language>${code}</dc:language>`).join(""), manifest, files, spine)))).info.language;
+  };
+
+  test("is the one most of its pages are written in", async () => {
+    const english: [string, string] = [`xmlns="http://www.w3.org/1999/xhtml" xml:lang="en-US" lang="en-US"`, WORDS];
+    expect(await languageOf(["ar-SA", "en-US"], [`lang="ar"`, WORDS], english, english)).toBe("en-US");
+    expect(await languageOf(["ar-SA", "en-GB", "en-US"], [`lang='EN'`, WORDS])).toBe("en-GB");
+    expect(await languageOf(["en-US", "fr-CA"], ["", WORDS], [`xml:lang="fr-CA"`, WORDS], ["", WORDS])).toBe("fr-CA");
+  });
+
+  test("stays the first when its pages say nothing, something it does not list, or as much for both", async () => {
+    expect(await languageOf(["fr", "en"])).toBe("fr");
+    expect(await languageOf(["fr", "en"], ["", WORDS], [`lang="de"`, WORDS])).toBe("fr");
+    expect(await languageOf(["fr", "en"], [`lang="en"`, WORDS], [`lang="fr"`, WORDS])).toBe("fr");
+  });
+
+  test("is not taken from a cover page, which Calibre always calls English", async () => {
+    expect(await languageOf(["fr", "en"], [`xml:lang="en"`, `<div><svg><image xlink:href="c.jpg"/></svg></div>`], ["", WORDS])).toBe("fr");
+  });
+
+  test("is the one listed when there is only one, whatever a page says", async () => {
+    expect(await languageOf(["fr"], [`lang="en"`, WORDS])).toBe("fr");
+  });
+
+  test("is the one of its words when it lists another, or none", async () => {
+    const english = [1, 2, 3].map((number): [string, string] => ["", `<p>${passageIn("en", number)}</p>`]);
+    expect(await languageOf(["fr"], ...english)).toBe("en");
+    expect(await languageOf([], ...english)).toBe("en");
+    expect(await languageOf(["en-GB"], ...english)).toBe("en-GB");
+    // All of it on one page, as many books are made.
+    const inOnePage = Array.from({ length: 200 }, (_, number) => `<p class="text">${passageIn("en", number)}</p>`).join("");
+    expect(await languageOf(["fr"], ["", inOnePage])).toBe("en");
+  });
+
+  test("stays the first when a page is damaged, and the book still opens", async () => {
+    const manifest = `<item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="gone.xhtml" media-type="application/xhtml+xml"/>`;
+    const page = `<html lang="en"><body>${WORDS}</body></html>`;
+    const file = epub("<dc:language>fr</dc:language><dc:language>en</dc:language>", manifest, { "OEBPS/a.xhtml": [strToU8(page), { level: 0 }] }, `<spine><itemref idref="a"/><itemref idref="b"/></spine>`);
+    expect((await openEpub(source(file))).info.language).toBe("en");
+    // The list of files says the page is packed in a way that does not exist.
+    const listed = Buffer.from(file).lastIndexOf("OEBPS/a.xhtml");
+    file[listed - 46 + 10] = 99;
+    expect((await openEpub(source(file))).info.language).toBe("fr");
   });
 });
 

@@ -8,6 +8,8 @@ import { FIRST_YEAR } from "./comicName";
 import { attribute, child, children, MAX_XML_BYTES, parseXml, textOf, type XmlNode } from "./xml";
 import { NotAZipError, openZip, type BookFileSource, type ZipReader } from "./zip";
 
+export { pictureSize } from "@space/shared/coverPicture";
+
 export type ComicArchive = Pick<ZipReader, "names" | "read" | "isLocked">;
 
 export type Comic = {

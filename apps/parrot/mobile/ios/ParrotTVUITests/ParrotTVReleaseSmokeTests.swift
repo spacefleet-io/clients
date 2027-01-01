@@ -159,7 +159,7 @@ final class ParrotTVReleaseSmokeTests: XCTestCase {
   private func errorShown() -> String? {
     if element("tv-pairing-failure").exists { return "the TV's pairing failed: \"\(element("tv-pairing-failure").label)\"" }
     if element("tv-library-missing").exists { return "the paired TV found no library on the account (tv-library-missing)" }
-    if element("tv-library-error").exists { return "the library could not open: \"\(element("tv-library-error").label)\" (an op stream the API refuses shows here, e.g. 426 library_op_stream_update_required)" }
+    if element("tv-library-error").exists { return "the library could not open: \"\(element("tv-library-error").label)\"" }
     if element("key-error").exists { return "the library key step shows an error: \"\(element("key-error").label)\"" }
     return nil
   }

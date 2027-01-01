@@ -35,6 +35,10 @@ test("DODO-CORE-DETAILS-001 answers a description and the first recording of a b
   const details = (id: string) => bookDetailsOf(db.query(bookDetailsSql(true)).get(id) as BookDetailsRow | undefined);
   expect(details("text")).toEqual({ description: "Read me.", audiobook: null });
   expect(details("both")).toEqual({ description: null, audiobook: { narrators: ["Ann", "Bo"], durationMs: 4000, parts: [{ name: "a.mp3", sizeBytes: 1, durationMs: 4000 }], chapters: [{ title: "One", startMs: 0 }] } });
+  // Added by an app that kept the signs of Markdown.
+  book.run("marked", "Marked", "Marked", "**Read** me, c\u00c3\u00b4t\u00c3\u00a9.");
+  expect(details("marked")).toEqual({ description: "Read me, c\u00f4t\u00e9.", audiobook: null });
+  db.run("DELETE FROM books WHERE id = 'marked'");
   expect(details("gone")).toEqual(NO_BOOK_DETAILS);
   expect(db.query(bookDetailsSql(false)).all()).toHaveLength(3);
 

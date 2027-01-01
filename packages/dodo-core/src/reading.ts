@@ -5,15 +5,17 @@
  * and storage.
  */
 import { isSubscriptionUnpaidError } from "@space/shared/subscriptionUnpaid";
-import type { BookChapter, BookAudio, BookFormat, ReadingLook, ReadingMarkRow } from "@space/dodo-library-db-definition";
+import type { BookChapter, BookAudio, BookFormat, ComicPageList, ReadingLook, ReadingMarkRow } from "@space/dodo-library-db-definition";
 import { matchChapters, msOfShare, shareOfMs } from "./chapterMatch";
 import type { ComicShelf, ComicView } from "./comicView";
 import { type BookFile, goOn, openFilePieces, type FilePieces, type Wanted } from "./filePieces";
 import { type BookDownloads, createKeptBooks, type BookKeeping, type KeptBooks, type KeptBooksOptions } from "./keptBooks";
 import { MARK_TEXT_LENGTH, type ReaderMark, type ReaderMarkChange } from "./marks";
+import { pageListOf } from "./pageList";
 import {
   createReadingPlaces,
   type EditReadingRecords,
+  type LatestPlace,
   type ReadingPlace,
   type ReadingPlaces,
   type ReadingPlacesOptions,
@@ -30,6 +32,9 @@ const PIECES_AT_ONCE = 4;
 const SAVED_PIECES_AT_ONCE = 2;
 /** The share read from which a closed book counts as finished: the last page's share includes the page itself. */
 const FINISHED_AT = 0.99;
+const isFinished = (fraction: number): boolean => fraction >= FINISHED_AT;
+/** The ids of the books a profile has read (DODO-LIB-02): their place is at the end. Starting one again makes it unread. */
+export const finishedBooks = (places: readonly LatestPlace[]): ReadonlySet<string> => new Set(places.filter(({ fraction }) => isFinished(fraction)).map(({ bookId }) => bookId));
 
 /** What the reader opens today (DODO-FMT-01); a book in any other format is listed but does not open. */
 export const READER_FORMATS = ["epub", "pdf", "mobi", "azw3", "cbz", "cbr"] as const satisfies readonly BookFormat[];
@@ -102,6 +107,8 @@ export type ReadingLibrary = {
   files: (bookId: string) => BookFiles | null | Promise<BookFiles | null>;
   records: () => ReadingRecords | Promise<ReadingRecords>;
   editRecords: EditReadingRecords;
+  /** Adds the list of a comic's pages to its file, unless it left the library or has one. */
+  keepPageList: (fileId: string, pageList: ComicPageList) => Promise<void>;
 };
 
 export type BookReadingOptions = Pick<ReadingPlacesOptions, "storage" | "log" | "fail"> & {
@@ -140,12 +147,16 @@ export type BookReading = Pick<ReadingPlaces, "load" | "flush" | "writes" | "mov
   setLook: (look: ReadingLook) => void;
   /** They chose how to read this comic, and with it all of its series. */
   setView: (view: Partial<ComicView>) => void;
+  /** The page found where the pages of the open comic are, which the library did not say: every device then opens it at once (DODO-FMT-13). */
+  keepPageList: (pageList: unknown) => Promise<void>;
   /** Changes the marks of the open book, and answers with all of them. */
   changeMarks: (change: ReaderMarkChange) => ReaderMark[];
   /** A deleted profile's places, look and marks go with it (ACCT-PROF-02); a promoted one keeps its id, so nothing moves. */
   dropProfile: (profileId: string) => Promise<void>;
   /** The profiles with a place, a look or a mark in the library open here. */
   profileIds: () => Promise<string[]>;
+  /** How far the profile that reads is in each of their books; none while nobody is picked. */
+  places: () => Promise<LatestPlace[]>;
   /** The books that open without the server (DODO-OFFL-03), and those still to download. */
   kept: Pick<KeptBooks, "view" | "watch">;
   /** Saves books on this device by hand (DODO-OFFL-04). They download in turn, after the answer. */
@@ -170,7 +181,7 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
   let openBook: {
     profileId: string;
     bookId: string;
-    file: BookFile;
+    file: VersionFile;
     fraction: number;
     marks: ReadingMarkRow[];
     shelf: ComicShelf;
@@ -203,7 +214,7 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
     opening = null;
     if (openBook) {
       openBook.wanted.stopped ??= new Error(why);
-      kept.closed(openBook.file.bookId, openBook.profileId, openBook.fraction >= FINISHED_AT);
+      kept.closed(openBook.file.bookId, openBook.profileId, isFinished(openBook.fraction));
     }
     openBook = null;
   };
@@ -430,9 +441,9 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
       const opened = await openAs("recording", bookId);
       return opened.ok ? { ok: true, file: opened.file, place: opened.place, kept: opened.kept, other: opened.other } : opened;
     },
-    read: async (offset, length) => {
+    read: async (offset, length, later) => {
       if (!openBook) throw new Error("no book is open");
-      return openBook.pieces.read(offset, length);
+      return openBook.pieces.read(offset, length, later);
     },
     readOther: async (offset, length) => {
       if (!openBook?.otherPieces) throw new Error("no other version is open");
@@ -448,6 +459,19 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
     setView: (view) => {
       if (openBook) places.setView({ profileId: openBook.profileId, ...openBook.shelf }, view);
     },
+    keepPageList: async (value) => {
+      if (!openBook || openBook.file.pageList !== null) return;
+      const { fileId, sizeBytes } = openBook.file;
+      const pageList = pageListOf(value, sizeBytes);
+      if (!pageList) return log("[reading] the list of a comic's pages cannot be right: not kept");
+      try {
+        await library.keepPageList(fileId, pageList);
+        log(`[reading] the library keeps where the ${pageList.pages.length} pages of this comic are`);
+      } catch (error) {
+        // The next opening finds it again.
+        log(`[reading] the list of a comic's pages was not kept: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    },
     changeMarks,
     dropProfile: async (profileId) => {
       const account = signedIn();
@@ -461,6 +485,11 @@ export const createBookReading = (options: BookReadingOptions): BookReading => {
       await library.editRecords(({ positions, looks, marks, views }) =>
         [...positions, ...looks, ...marks, ...views].some((row) => row.profileId === profileId) ? [{ type: "profile_reading.clear", payload: { profileId } }] : [],
       );
+    },
+    places: async () => {
+      const { books, positions } = await library.records();
+      const profileId = options.profileId();
+      return profileId === null ? [] : places.latest({ profileId, books, positions });
     },
     profileIds: async () => {
       const { positions, looks, marks, views } = await library.records();

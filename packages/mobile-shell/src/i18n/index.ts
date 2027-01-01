@@ -14,6 +14,7 @@ import en from "./en.json";
 import es from "./es.json";
 import fr from "./fr.json";
 import nl from "./nl.json";
+import { tabletTexts, tabletWords } from "./tabletWords";
 
 // i18next 27 made `strictInterpolationChecks` the default; this keeps the v26 typing of `t()` (options may be left
 // out or undefined), which the string helpers built on `t()` rely on.
@@ -72,8 +73,10 @@ const resources = {
 };
 
 let initialized = false;
+/** The app runs on an iPad or an Android tablet: its texts say so (UX-I18N-18). */
+let onTablet = false;
 
-export const initI18n = async (savedLanguage?: string | null) => {
+export const initI18n = async (savedLanguage?: string | null, tablet = false) => {
   if (initialized) {
     if (savedLanguage && savedLanguage !== i18n.language) {
       await i18n.changeLanguage(savedLanguage);
@@ -82,6 +85,10 @@ export const initI18n = async (savedLanguage?: string | null) => {
   }
   // Hermes has no Intl.PluralRules: without one i18next says "0 titres" in French and never picks a `_many` text.
   installClientPluralRules();
+  onTablet = tablet;
+  if (onTablet) {
+    for (const [language, texts] of Object.entries(resources)) texts.translation = tabletTexts(texts.translation, language as MobileUiLanguage);
+  }
   await i18n.use(initReactI18next).init({
     resources,
     lng: savedLanguage ?? DEFAULT_MOBILE_UI_LANGUAGE,
@@ -98,9 +105,12 @@ export type AppTranslations = Record<MobileUiLanguage, Record<string, unknown>>;
 /** Adds an app's own texts once i18next has started; a key already in the shared files is never overwritten. */
 export const addAppTranslations = (bundles: AppTranslations): void => {
   for (const [language, bundle] of Object.entries(bundles)) {
-    i18n.addResourceBundle(language, "translation", bundle, true, false);
+    i18n.addResourceBundle(language, "translation", onTablet ? tabletTexts(bundle, language as MobileUiLanguage) : bundle, true, false);
   }
 };
+
+/** A sentence from a text table outside i18next, naming the device in the user's hands (UX-I18N-18). */
+export const deviceWords = (text: string, language: MobileUiLanguage): string => (onTablet ? tabletWords(text, language) : text);
 
 /**
  * The app's word for the collection in the shared key step and erase dialog (UX-NAME-03, as `keySavedWarningText`):

@@ -2,7 +2,7 @@
  * What the Books library shows (DODO-LIB-01, DODO-LIB-02): books on their own, and series behind one cover; how they
  * are sorted and filtered. Plain data in and out, so the computer and the phone show the same shelf.
  */
-import { SHOWN_KIND_SQL, type BookKind } from "@space/dodo-library-db-definition";
+import { SHOWN_KIND_SQL, type BookKind, type DodoLibraryOp } from "@space/dodo-library-db-definition";
 import { foldSearchText } from "@space/shared/fuzzySearch";
 import { languageCode } from "./bookInfo";
 import { hasText, READER_FILE_SQL, type ReaderFormat } from "./reading";
@@ -63,8 +63,21 @@ export const SHELF_SORT_FIELDS = ["added", "title", "author"] as const;
 export type ShelfSortField = (typeof SHELF_SORT_FIELDS)[number];
 export type ShelfSort = { field: ShelfSortField; direction: "asc" | "desc" };
 export const DEFAULT_SHELF_SORT: ShelfSort = { field: "added", direction: "desc" };
-/** Where a device keeps the picked sort, as the JSON `parseShelfSort` reads. */
-export const SHELF_SORT_STORAGE_KEY = "dodo:books-sort";
+/** Where a device keeps the picked sort of each type, as the JSON `parseShelfSort` reads. */
+export const SHELF_SORT_STORAGE_KEYS: Record<BookKind, string> = { book: "dodo:books-sort", manga: "dodo:manga-sort", comic: "dodo:comic-sort" };
+/** Where a device keeps the type shown last. */
+export const SHELF_KIND_STORAGE_KEY = "dodo:library-kind";
+
+/** The types, in the order of the library's switch. */
+export const BOOK_KINDS = ["book", "manga", "comic"] as const satisfies readonly BookKind[];
+/** One value for each type. */
+export const perKind = <T>(valueOf: (kind: BookKind) => T): Record<BookKind, T> => ({ book: valueOf("book"), manga: valueOf("manga"), comic: valueOf("comic") });
+/** The type a device kept; books when it kept none, or one this version does not know. */
+export const parseShelfKind = (stored: string | null): BookKind => BOOK_KINDS.find((kind) => kind === stored) ?? "book";
+/** The types the library holds: the switch shows once there are two (DODO-LIB-12). */
+export const kindsOf = (books: readonly ShelfBook[]): BookKind[] => BOOK_KINDS.filter((kind) => books.some((book) => book.kind === kind));
+/** The type on screen: the picked one while the library holds it. */
+export const shownKind = (kinds: readonly BookKind[], picked: BookKind): BookKind => (kinds.includes(picked) ? picked : (kinds[0] ?? "book"));
 
 /** The sort a device kept; the default when it kept none, or one this version does not know. */
 export const parseShelfSort = (stored: string | null): ShelfSort => {
@@ -200,6 +213,54 @@ export const sortShelf = (items: readonly ShelfItem[], { field, direction }: She
 
 /** One author however their books write the name: "Cass R Sunstein" is "Cass R. Sunstein", "Emile Zola" is "Émile Zola". */
 const authorKey = (name: string): string => foldSearchText(name).replace(/[^\p{L}\p{N}]+/gu, "") || name;
+
+/** The type to show the books of `name` under: the one on screen when it has some, else the first that does. */
+export const kindOfAuthor = (books: readonly ShelfBook[], name: string, shown: BookKind): BookKind => {
+  const key = authorKey(name);
+  const kinds = kindsOf(books.filter(({ authors }) => authors.some((author) => authorKey(author) === key)));
+  return shownKind(kinds.length > 0 ? kinds : [shown], shown);
+};
+
+/** The series a page was opened on, also once its books moved to another type: its `id` names the type it had. */
+export const findSeries = (items: readonly ShelfItem[], id: string): Extract<ShelfItem, { kind: "series" }> | undefined => {
+  const series = items.filter((item) => item.kind === "series");
+  return series.find((item) => item.id === id) ?? series.find((item) => id === item.series.id || id.startsWith(`${item.series.id}:`));
+};
+
+/** How a book is opened: its text, its text read aloud, or its recording. */
+export type BookWay = "text" | "aloud" | "recording";
+
+/** How `book` opens in the way the last one did, else in the one it has; null when `isHere` has neither version. */
+const wayToOpen = (book: ShelfBook, way: BookWay, isHere: (versionId: string) => boolean): BookWay | null => {
+  const canRead = isReadable(book) && isHere(book.id);
+  const canPlay = book.recordingId !== null && isHere(book.recordingId);
+  if (canPlay && (way === "recording" || !canRead)) return "recording";
+  if (!canRead) return null;
+  return way === "aloud" && hasText(book.format) ? "aloud" : "text";
+};
+
+/**
+ * What to offer at the end of `bookId` (DODO-LIB-02): the next volume the user has of the same type, never one further
+ * on when that one does not open here. A volume kept in two formats counts once.
+ */
+export const nextVolume = (books: readonly ShelfBook[], bookId: string, way: BookWay, isHere: (versionId: string) => boolean): { book: ShelfBook; way: BookWay } | null => {
+  const last = findBook(books, bookId);
+  if (!last?.series) return null;
+  const volumes = shelfOf(books.filter(({ series, kind }) => series?.id === last.series!.id && kind === last.kind)).flatMap((item) => (item.kind === "series" ? item.books : []));
+  const isSame = (a: ShelfBook, b: ShelfBook) => a.seriesPosition !== null && a.seriesPosition === b.seriesPosition;
+  const following = volumes.slice(volumes.indexOf(last) + 1).filter((volume) => !isSame(volume, last));
+  const formats = following.filter((volume, index) => index === 0 || isSame(volume, following[0]!));
+  for (const book of [...formats.filter(({ format }) => format === last.format), ...formats.filter(({ format }) => format !== last.format)]) {
+    const opens = wayToOpen(book, way, isHere);
+    if (opens) return { book, way: opens };
+  }
+  return null;
+};
+
+/** Whether these books can change type together: a book one can hear stays among the books (DODO-LIB-07). */
+export const canMove = (books: readonly ShelfBook[]): boolean => books.length > 0 && books.every(({ recordingId }) => recordingId === null);
+/** The user's choice of type for these books, one op each (DODO-FMT-09). */
+export const moveOps = (books: readonly ShelfBook[], kind: BookKind): Extract<DodoLibraryOp, { type: "book.move" }>[] => books.map(({ id }) => ({ type: "book.move", payload: { id, kind } }));
 
 /** Tells apart the books a list would show alike: the same title, and an author in common or none on both. */
 export const markTwins = (books: readonly ShelfBook[]): ShelfBook[] => {

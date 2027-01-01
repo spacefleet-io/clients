@@ -48,6 +48,7 @@ vi.mock("react-native", () => ({
       return device.os;
     },
   },
+  Dimensions: { get: () => ({ width: 411, height: 891 }) },
   I18nManager: { getConstants: () => ({ localeIdentifier: device.androidLocale }) },
   Settings: { get: (key: string) => (key === "AppleLanguages" ? device.appleLanguages : undefined) },
 }));

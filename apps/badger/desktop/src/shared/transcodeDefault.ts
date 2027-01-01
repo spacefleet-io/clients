@@ -16,7 +16,7 @@
  * and renderer (dialog, Settings, ingest preview).
  */
 import type { FallbackCopyReason, TranscodeHardware } from "@space/shared/transcodeHardware";
-import { defaultCodecForQuality, type CodecPreset, type QualityPreset } from "./quality";
+import { defaultCodecForQuality, type CodecPreset, type QualityPreset } from "@space/ingest-core/quality";
 
 export const formatTranscodeDefaultLog = (hw: TranscodeHardware, fallbackCopy: boolean, note: string): string =>
   `[transcode-default] cores=${hw.cores} ramGB=${Math.round(hw.ramGB * 10) / 10} hwEncoder=${hw.hwEncoder} -> fallbackCopy=${

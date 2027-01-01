@@ -3,7 +3,7 @@
 // `useAccountLanguageSync`.
 import { durableStorage } from "@space/mobile-shell/durable-storage";
 import { changeLanguage, getCurrentLanguage, initI18n } from "@space/mobile-shell/i18n";
-import { pickStartLanguage, readDeviceLocale } from "@space/mobile-shell/i18n/deviceLanguage";
+import { isTablet, pickStartLanguage, readDeviceLocale } from "@space/mobile-shell/i18n/deviceLanguage";
 import { createAccountLanguageSync } from "@space/mobile-shell/account-language-sync";
 import { scopeLogger } from "@space/mobile-shell/logger";
 
@@ -20,7 +20,7 @@ export const ensureI18n = async (): Promise<void> => {
   const deviceLocale = readDeviceLocale();
   const language = pickStartLanguage(saved, deviceLocale);
   log.info("start_language", { saved, deviceLocale, language });
-  await initI18n(language);
+  await initI18n(language, isTablet());
 };
 
 /**

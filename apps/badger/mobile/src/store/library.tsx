@@ -1445,7 +1445,7 @@ export const LibraryProvider = ({ children }: { children: React.ReactNode }) => 
       if (closed || paused) return;
       const url = `${getApiBaseUrl()}/library/db/stream?token=${encodeURIComponent(token)}&app=badger&opStream=${libraryReadOpStreamVersion}`;
       connectStartedAt = Date.now();
-      console.warn("library.stream.connect", JSON.stringify({ url, reach: getReach(), attempt: streamBackoffRef.attempts }));
+      console.warn("library.stream.connect", JSON.stringify({ reach: getReach(), attempt: streamBackoffRef.attempts }));
       const es = new EventSource(url, { lineEndingCharacter: "\n" });
       streamRef.current = es;
 

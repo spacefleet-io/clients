@@ -1,4 +1,4 @@
-import { normalizeSourceCodec, type SourceCodec } from "../../../shared/quality";
+import { normalizeSourceCodec, type SourceCodec } from "@space/ingest-core/quality";
 import { guessQualityLabel, qualityRank } from "@/lib/labJobs";
 
 export type FileIngestionTrackKey = {

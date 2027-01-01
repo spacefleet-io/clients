@@ -16,6 +16,7 @@ import { loadPhoneGenreCatalog, resetPhoneGenreIndex } from "../lib/genres";
 import { clearKeeping, keptFilesConverted, keptLibraryLoaded, phoneOnWifiOrCable, startKeeping } from "../lib/kept";
 import { useTranslation } from "@space/mobile-shell/i18n";
 import type { ParrotPlaylistEdit } from "@space/parrot-core";
+import { isAppleTv } from "../lib/appleTv";
 import { libraryOpenOutcome } from "../lib/libraryOpen";
 import { stopPlayback } from "../lib/playback";
 import { loadEvenVolume } from "../lib/evenVolume";
@@ -381,14 +382,19 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
         // An open library finishes a main profile's move left halfway and erases profiles deleted elsewhere (ACCT-PROF-02).
         profileStore.attachLibrary(profileLibraryMoves);
         void startKeeping(token)
-          .then(keptLibraryLoaded)
+          .then(() => keptLibraryLoaded(snapshotVersion))
           .catch((error: unknown) => log.warn("kept.start_failed", { message: errorMessage(error) }));
       };
       const failed = async (error: unknown) => {
         const outcome = libraryOpenOutcome(error);
         // Never reached the server (the device's network): info, not a reported warning (REL-LOG-06); the library
         // opens by itself once the server is reachable.
-        log[isNetworkFailure(error) ? "info" : "warn"]("library.open_failed", { message: errorMessage(error), outcome, copyOpen: libraryOpened.current });
+        log[isNetworkFailure(error) ? "info" : "warn"]("library.open_failed", {
+          message: errorMessage(error),
+          cause: error instanceof Error && error.cause !== undefined ? errorMessage(error.cause) : undefined,
+          outcome,
+          copyOpen: libraryOpened.current,
+        });
         if (outcome === "sessionRejected") {
           // A Try again can never work with a token the server refused: back to sign-in, saying why.
           await rejectSession();
@@ -441,10 +447,7 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
           const version = await catchUpLibrary(meta.snapshotVersion);
           if (gone()) return;
           log.info("library.caught_up_on_load", { server: meta.snapshotVersion, opened: version });
-          if (version !== null) {
-            setLibrary({ status: "ready", error: null, version });
-            void keptLibraryLoaded().catch(() => undefined);
-          }
+          if (version !== null) setLibrary({ status: "ready", error: null, version });
         } else {
           const { snapshotVersion } = await openLibrary(token, key);
           if (gone()) return;
@@ -462,8 +465,11 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
       // server is looked up: the copy alone has no connection to ask with.
       startLookup();
       startAutoLyrics();
-      startAutoPictures();
-      startAutoCovers();
+      // The Apple TV links no image resizer, so it cannot save a picture (PAR-META-15, PAR-META-20).
+      if (!isAppleTv()) {
+        startAutoPictures();
+        startAutoCovers();
+      }
       startCopyChanges();
       startLeftoverCleanup();
       // PAR-FMT-01: only a library in the split format gets its songs stored whole converted.
@@ -541,7 +547,8 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
           (version) => {
             if (version !== null && live) setLibrary({ status: "ready", error: null, version });
           },
-          (error: unknown) => log.warn("library.catch_up_failed", { message: error instanceof Error ? error.message : String(error) })
+          // Info when only the network failed, as for a failed open (REL-LOG-06).
+          (error: unknown) => log[isNetworkFailure(error) ? "info" : "warn"]("library.catch_up_failed", { message: errorMessage(error) })
         );
       },
     });
@@ -573,7 +580,6 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     try {
       const version = await change();
       setLibrary({ status: "ready", error: null, version });
-      void keptLibraryLoaded().catch(() => undefined);
     } catch (error) {
       log.warn("library.save_failed", { label, message: error instanceof Error ? error.message : String(error) });
       throw error;
