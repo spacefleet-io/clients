@@ -28,7 +28,8 @@ export type PhoneLibrarySaverDeps<Library extends { baseVersion: number }, Op> =
   reload: () => Promise<void>;
   /**
    * Copies the open library before a save changes it; the function it returns puts that copy back. Used when the
-   * server's library cannot be opened after a failed save (no connection), so the change is still undone.
+   * server's library cannot be opened after a failed save (no connection), so the change is still undone. The app
+   * ending before `published` undoes it too, at the next start.
    */
   keep: () => Promise<() => Promise<void>>;
   /**
@@ -65,7 +66,7 @@ export const createPhoneLibrarySaver = <Library extends { baseVersion: number },
   };
   const publish = async (label: string, ops: readonly Op[], build: PhoneOpsBuild<Library, Op>): Promise<number> => {
     const opened = await deps.current();
-    const restore = await deps.keep();
+    let restore = await deps.keep();
     try {
       // The change shows at once: written into the open copy, then published in the background.
       await deps.run(deps.statementsFor(opened, ops));
@@ -73,6 +74,8 @@ export const createPhoneLibrarySaver = <Library extends { baseVersion: number },
       const version = await publishLibraryEdits({ db: opened, baseVersion: opened.baseVersion }, build, {
         loadLatest: async () => {
           const latest = await deps.loadLatest();
+          // The change is written into this one next: it is the library to go back to from here.
+          restore = await deps.keep();
           return { db: latest, baseVersion: latest.baseVersion };
         },
         applyOps: async (library, replayed) => {

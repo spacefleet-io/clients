@@ -37,6 +37,7 @@
     "./mobiIndex": "./src/mobiIndex.ts",
     "./mobiSections": "./src/mobiSections.ts",
     "./offlineList": "./src/offlineList.ts",
+    "./pageList": "./src/pageList.ts",
     "./pdf": "./src/pdf.ts",
     "./player": "./src/player.ts",
     "./positions": "./src/positions.ts",

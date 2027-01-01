@@ -50,6 +50,8 @@ const DIRECTORY_ENTRY = 0x02014b50;
 const DIRECTORY_END = 0x06054b50;
 const DIRECTORY_END_SIZE = 22;
 const MAX_COMMENT_SIZE = 0xffff;
+/** The end of a ZIP, read first to find its list of files. */
+export const ZIP_END_BYTES = DIRECTORY_END_SIZE + MAX_COMMENT_SIZE;
 /** Far above any real book's list of files (about 80 bytes each). */
 const MAX_DIRECTORY_BYTES = 16 * 1024 * 1024;
 
@@ -63,7 +65,7 @@ const readExactly = async (source: BookFileSource, offset: number, length: numbe
 };
 
 const findDirectory = async (source: BookFileSource) => {
-  const tailSize = Math.min(source.size, DIRECTORY_END_SIZE + MAX_COMMENT_SIZE);
+  const tailSize = Math.min(source.size, ZIP_END_BYTES);
   const tail = await readExactly(source, source.size - tailSize, tailSize);
   const view = viewOf(tail);
   for (let at = tail.length - DIRECTORY_END_SIZE; at >= 0; at -= 1) {
